@@ -44,6 +44,11 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("reply", { number: 3, text: "hello", send: true });
   });
 
+  it("invokes set_check with the check position and state", async () => {
+    await api.setCheck(3, 2, "failed");
+    expect(invoke).toHaveBeenCalledWith("set_check", { number: 3, n: 2, mark: "failed" });
+  });
+
   it("invokes set_archived and save_settings", async () => {
     await api.setArchived(3, true);
     expect(invoke).toHaveBeenCalledWith("set_archived", { number: 3, archived: true });

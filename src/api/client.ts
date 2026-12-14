@@ -5,6 +5,7 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { message } from "@tauri-apps/plugin-dialog";
 import type {
   CaptureInput,
+  CheckMark,
   EditInput,
   Group,
   ListOptions,
@@ -34,6 +35,9 @@ export const api = {
   step: (number: number, op: StepOp) => invoke<void>("step", { number, op }),
   reply: (number: number, text: string, send: boolean) =>
     invoke<void>("reply", { number, text, send }),
+  /** Marks check `n` (from 1) of the task's open review round. */
+  setCheck: (number: number, n: number, mark: CheckMark) =>
+    invoke<void>("set_check", { number, n, mark }),
   setArchived: (number: number, archived: boolean) =>
     invoke<void>("set_archived", { number, archived }),
   /** Shows the project at `path` under `title`, or under its folder name when `title` is null. */

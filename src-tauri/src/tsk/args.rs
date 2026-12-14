@@ -316,6 +316,31 @@ pub fn reply_args(number: u64, text: &str, send: bool) -> Vec<String> {
     args
 }
 
+/// A state `tsk checks set` accepts.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckMark {
+    Open,
+    Passed,
+    Failed,
+}
+
+/// Sets check `n` (from 1, in `tsk list --json` order) of the open review round.
+pub fn checks_args(number: u64, n: u64, mark: CheckMark) -> Vec<String> {
+    let state = match mark {
+        CheckMark::Open => "open",
+        CheckMark::Passed => "passed",
+        CheckMark::Failed => "failed",
+    };
+    vec![
+        "checks".into(),
+        task(number),
+        "set".into(),
+        n.to_string(),
+        state.into(),
+    ]
+}
+
 pub fn archive_args(number: u64, archived: bool) -> Vec<String> {
     let command = if archived { "archive" } else { "unarchive" };
     vec![command.into(), task(number)]
@@ -717,6 +742,29 @@ mod tests {
                 "--after=T8"
             ])
         );
+    }
+
+    #[test]
+    fn check_marks() {
+        assert_eq!(
+            checks_args(5, 2, CheckMark::Passed),
+            s(&["checks", "T5", "set", "2", "passed"])
+        );
+        assert_eq!(
+            checks_args(5, 1, CheckMark::Failed),
+            s(&["checks", "T5", "set", "1", "failed"])
+        );
+        assert_eq!(
+            checks_args(5, 3, CheckMark::Open),
+            s(&["checks", "T5", "set", "3", "open"])
+        );
+    }
+
+    #[test]
+    fn check_mark_uses_plain_strings() {
+        let mark: CheckMark = serde_json::from_str(r#""failed""#).unwrap();
+        assert_eq!(mark, CheckMark::Failed);
+        assert!(serde_json::from_str::<CheckMark>(r#""unknown""#).is_err());
     }
 
     #[test]

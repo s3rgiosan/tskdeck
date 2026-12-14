@@ -89,6 +89,7 @@ pub fn run() {
             commands::edit_task,
             commands::step,
             commands::reply,
+            commands::set_check,
             commands::set_archived,
             commands::set_project_title,
             commands::get_settings,

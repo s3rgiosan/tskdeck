@@ -22,6 +22,7 @@ vi.mock("../api/client", async (importOriginal) => {
       editTask: vi.fn(),
       step: vi.fn(),
       reply: vi.fn(),
+      setCheck: vi.fn(),
       setArchived: vi.fn(),
       setProjectTitle: vi.fn(),
       getSettings: vi.fn(),
@@ -134,6 +135,43 @@ describe("ThreadView", () => {
     const review = { ...reviewOn("you"), checks: [{ text: "Odd", state: "unknown" as const }] };
     render(<ThreadView task={detail({ ...row({ number: 3, status: "review" }), review })} draft="" onDraft={() => {}} onSubmit={() => {}} onEditWaits={() => {}} />);
     expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("offers a pop-up button per check of the open round and reports the change", async () => {
+    const user = userEvent.setup();
+    const onSetCheck = vi.fn();
+    const review = {
+      ...reviewOn("you"),
+      round: 2,
+      checks: [
+        { text: "Builds", state: "passed" as const },
+        { text: "Looks right", state: "open" as const },
+      ],
+    };
+    const earlier = { ...reviewOn("you"), checks: [{ text: "Old check", state: "failed" as const }] };
+    const task = detail({ ...row({ number: 3, status: "review" }), review, past_reviews: [earlier] });
+    render(<ThreadView task={task} draft="" onDraft={() => {}} onSubmit={() => {}} onEditWaits={() => {}} onSetCheck={onSetCheck} />);
+    const second = screen.getByRole("combobox", { name: "Looks right" });
+    expect(second).toHaveValue("open");
+    expect(within(second).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open", "Passed", "Failed"]);
+    await user.selectOptions(second, "failed");
+    expect(onSetCheck).toHaveBeenCalledWith(2, "failed", "open");
+    expect(screen.getByRole("combobox", { name: "Builds" })).toHaveValue("passed");
+    // Checks of earlier rounds stay read-only.
+    expect(screen.queryByRole("combobox", { name: "Old check" })).toBeNull();
+  });
+
+  it("shows a check state tskdeck does not know and offers the states tsk can set", async () => {
+    const user = userEvent.setup();
+    const onSetCheck = vi.fn();
+    const review = { ...reviewOn("you"), checks: [{ text: "Odd", state: "unknown" as const }] };
+    const task = detail({ ...row({ number: 3, status: "review" }), review });
+    render(<ThreadView task={task} draft="" onDraft={() => {}} onSubmit={() => {}} onEditWaits={() => {}} onSetCheck={onSetCheck} />);
+    const popUp = screen.getByRole("combobox", { name: "Odd" });
+    expect(popUp).toHaveValue("unknown");
+    expect(within(popUp).getByRole("option", { name: "Unknown" })).toBeDisabled();
+    await user.selectOptions(popUp, "passed");
+    expect(onSetCheck).toHaveBeenCalledWith(1, "passed", "unknown");
   });
 
   it("shows checks read-only", () => {
@@ -315,6 +353,36 @@ describe("TaskPane", () => {
       "title is empty",
     );
     expect(screen.getByText("Old title")).toBeInTheDocument();
+  });
+
+  it("marks a check through tsk and shows the new state at once", async () => {
+    const user = userEvent.setup();
+    const review = { ...reviewOn("you"), checks: [{ text: "Builds", state: "open" as const }] };
+    open(detail({ ...row({ number: 2, status: "review" }), review }));
+    let finish: () => void = () => {};
+    vi.mocked(api.setCheck).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    render(<TaskPane />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Builds" }), "passed");
+    expect(api.setCheck).toHaveBeenCalledWith(2, 1, "passed");
+    expect(screen.getByRole("combobox", { name: "Builds" })).toHaveValue("passed");
+    await act(async () => finish());
+    const undo = useDeck.getState().undo;
+    expect(undo[undo.length - 1]?.label).toBe("Mark Check");
+  });
+
+  it("shows a refused check change in the pane and reads the task again", async () => {
+    const user = userEvent.setup();
+    const review = { ...reviewOn("you"), checks: [{ text: "Builds", state: "open" as const }] };
+    open(detail({ ...row({ number: 2, status: "review" }), review }));
+    vi.mocked(api.setCheck).mockRejectedValue({ kind: "refused", code: "not-in-review", message: "T2 is not in review" });
+    render(<TaskPane />);
+    vi.mocked(api.getTask).mockClear();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Builds" }), "failed");
+    expect(await within(screen.getByRole("complementary", { name: "Task" })).findByRole("alert")).toHaveTextContent(
+      "T2 is not in review",
+    );
+    expect(api.getTask).toHaveBeenCalledWith(2);
+    expect(screen.getByRole("combobox", { name: "Builds" })).toHaveValue("open");
   });
 
   it("opens an inline field with Space as well as Enter", async () => {

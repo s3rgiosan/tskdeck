@@ -48,6 +48,7 @@ const review: Review = {
   checks: [
     { text: "Typing filters the list", state: "passed" },
     { text: "Escape clears the field", state: "open" },
+    { text: "The field keeps its text after a refresh", state: "failed" },
   ],
   next: null,
   on: "you",
@@ -144,6 +145,13 @@ function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
       const folded = title?.toLowerCase();
       if (folded === "desk") throw { kind: "refused", code: "invalid-title", message: "desk names the desk, not a project" };
       for (const r of TASKS) if (r.project === payload.path) r.project_title = title;
+      return null;
+    }
+    case "set_check": {
+      const checks = TASKS.find((r) => r.number === payload.number)?.review?.checks;
+      const check = checks?.[(payload.n as number) - 1];
+      if (!check) throw { kind: "refused", code: "unknown-check", message: `there is no check ${String(payload.n)}` };
+      check.state = payload.mark as Review["checks"][number]["state"];
       return null;
     }
     case "set_status":

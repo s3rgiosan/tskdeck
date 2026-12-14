@@ -1234,6 +1234,11 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   gap: 6px;
 }
 
+/* A long check text wraps; the pop-up button keeps the width of its longest state. */
+.checks .check-state {
+  flex: none;
+}
+
 .reply-meta {
   display: block;
   margin-bottom: 2px;

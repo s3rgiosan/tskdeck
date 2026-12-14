@@ -323,6 +323,8 @@ function execute(cmd: Command): Promise<void> {
       return api.editTask(cmd.number, cmd.input);
     case "step":
       return api.step(cmd.number, cmd.op);
+    case "check":
+      return api.setCheck(cmd.number, cmd.n, cmd.mark);
     case "archive":
       return api.setArchived(cmd.number, cmd.archived);
     default:

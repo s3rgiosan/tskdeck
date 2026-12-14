@@ -8,7 +8,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::settings::{self, Settings};
-use crate::tsk::args::{self, CaptureInput, EditInput, ListOptions, Scope, StatusChange, StepOp};
+use crate::tsk::args::{
+    self, CaptureInput, CheckMark, EditInput, ListOptions, Scope, StatusChange, StepOp,
+};
 use crate::tsk::locate;
 use crate::tsk::model::{AddResult, TaskDetail, TaskRow};
 use crate::tsk::runner::{Tsk, TskError};
@@ -199,6 +201,20 @@ pub async fn reply(
 ) -> Result<(), TskError> {
     with_tsk(&state, move |tsk| {
         tsk.run(&args::reply_args(number, &text, send)).map(drop)
+    })
+    .await
+}
+
+/// Marks check `n` (from 1) of the task's open review round.
+#[tauri::command]
+pub async fn set_check(
+    state: State<'_, AppState>,
+    number: u64,
+    n: u64,
+    mark: CheckMark,
+) -> Result<(), TskError> {
+    with_tsk(&state, move |tsk| {
+        tsk.run(&args::checks_args(number, n, mark)).map(drop)
     })
     .await
 }

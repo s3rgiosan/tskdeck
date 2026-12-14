@@ -1,4 +1,4 @@
-import type { EditInput, Status, StatusChange, Step, StepOp, TaskDetail, TaskRow } from "../api/types";
+import type { CheckMark, EditInput, Review, Status, StatusChange, Step, StepOp, TaskDetail, TaskRow } from "../api/types";
 import type { Command } from "./undo";
 
 /** The status a status change leaves a task in. */
@@ -37,6 +37,14 @@ function patchSteps(detail: TaskDetail, op: StepOp): TaskDetail {
   }
 }
 
+/** The task with check `n` (from 1) of its open review round set to `mark`. */
+function patchCheck<T extends TaskRow>(task: T, n: number, mark: CheckMark): T {
+  const review: Review | null | undefined = task.review;
+  if (!review || review.checks[n - 1] === undefined) return task;
+  const checks = review.checks.map((c, i) => (i === n - 1 ? { ...c, state: mark } : c));
+  return { ...task, review: { ...review, checks } };
+}
+
 /** Applies `cmd` to the local copy so the UI updates before the CLI answers. Inputs are not mutated. */
 export function applyOptimistic(
   rows: TaskRow[],
@@ -65,6 +73,13 @@ export function applyOptimistic(
     }
     case "step":
       return { rows, detail: onDetail ? patchSteps(detail, cmd.op) : detail };
+    case "check": {
+      const { n, mark } = cmd;
+      return {
+        rows: mapRows((r) => patchCheck(r, n, mark)),
+        detail: onDetail ? patchCheck(detail, n, mark) : detail,
+      };
+    }
     case "archive":
       return { rows: rows.filter((r) => r.number !== cmd.number), detail };
     default:

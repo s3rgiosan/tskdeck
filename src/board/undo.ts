@@ -1,9 +1,11 @@
-import type { EditInput, Place, Status, StatusChange, StepOp } from "../api/types";
+import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, StepOp } from "../api/types";
 
 export type Command =
   | { kind: "status"; number: number; change: StatusChange }
   | { kind: "edit"; number: number; input: EditInput }
   | { kind: "step"; number: number; op: StepOp }
+  /** `n` counts the open review round's checks from 1. */
+  | { kind: "check"; number: number; n: number; mark: CheckMark }
   | { kind: "archive"; number: number; archived: boolean };
 
 export type Change =
@@ -15,6 +17,7 @@ export type Change =
       op: StepOp;
       before: { text?: string; place?: Place; newId?: string };
     }
+  | { kind: "check"; number: number; n: number; from: CheckState; to: CheckMark }
   | { kind: "archive"; number: number; archived: boolean }
   | { kind: "capture"; number: number }
   | { kind: "reply"; number: number };
@@ -72,6 +75,9 @@ export function inverseOf(change: Change): Command | null {
       return { kind: "edit", number: change.number, input: change.before };
     case "step":
       return inverseStep(change);
+    // tsk cannot set a state that tskdeck does not know, so that change has no inverse.
+    case "check":
+      return change.from === "unknown" ? null : { kind: "check", number: change.number, n: change.n, mark: change.from };
     case "archive":
       return { kind: "archive", number: change.number, archived: !change.archived };
     default:
