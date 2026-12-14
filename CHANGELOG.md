@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-14
+
 ### Added
 
 - Each check of the open review round has a pop-up button in the task pane that marks it Open, Passed or Failed, as `tsk checks set` does. Checks of earlier rounds stay read-only. Undo puts a check back to the state it had.
@@ -84,7 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A content security policy for the app's windows, and an absolute path required for the `tsk` binary in Settings.
 
-[Unreleased]: https://github.com/s3rgiosan/tskdeck/compare/1.2.3...HEAD
+[Unreleased]: https://github.com/s3rgiosan/tskdeck/compare/1.3.0...HEAD
+[1.3.0]: https://github.com/s3rgiosan/tskdeck/compare/1.2.3...1.3.0
 [1.2.3]: https://github.com/s3rgiosan/tskdeck/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/s3rgiosan/tskdeck/compare/1.2.1...1.2.2
 [1.2.1]: https://github.com/s3rgiosan/tskdeck/compare/1.2.0...1.2.1
