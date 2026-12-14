@@ -3,7 +3,8 @@
 // `?fullscreen` and `?reduceTransparency` report those window states as on; `?overlay` opens tasks over the board;
 // `?rename` chooses Rename… from the first project's context menu; `?marks` starts multi-select with T3, T4 and T5
 // marked; `?unknown` gives T10 a status the app does not recognise; `?longnotes` gives T3 notes taller than six lines;
-// `?update` reports a newer release, which the sidebar card and Check Now show.
+// `?update` reports a newer release, which the sidebar card and Check Now show; `?manyprojects` adds 30 projects, so the
+// sidebar lists scroll, and `?sidebarscroll` also scrolls them to the end.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Block, ListOptions, Review, Settings, Status, TaskDetail, TaskRow, Timestamp } from "../api/types";
@@ -90,6 +91,23 @@ const DETAIL: Record<number, Partial<TaskDetail>> = {
     ],
   },
 };
+
+if (params.has("manyprojects") || params.has("sidebarscroll")) {
+  for (let i = 1; i <= 30; i++) {
+    TASKS.push(row(100 + i, `Task in project ${i}`, "ready", { project: `/Users/example/project-${String(i).padStart(2, "0")}` }));
+  }
+}
+
+if (params.has("sidebarscroll")) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    setTimeout(() => {
+      const lists = document.querySelector(".sidebar-scroll");
+      lists?.scrollTo({ top: 90 });
+    }, 0);
+  });
+}
 
 if (params.has("longnotes")) {
   DETAIL[3] = {
