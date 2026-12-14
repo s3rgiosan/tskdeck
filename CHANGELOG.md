@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Each check of the open review round has a pop-up button in the task pane that marks it Open, Passed or Failed, as `tsk checks set` does. Checks of earlier rounds stay read-only. Undo puts a check back to the state it had.
+
+### Fixed
+
+- When the sidebar scrolls, its rows stay below the toolbar row and fade out at its edge. Before, they scrolled up behind the window controls and the sidebar button.
+
 ## [1.2.3] - 2026-11-23
 
 ### Fixed

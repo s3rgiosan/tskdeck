@@ -1,10 +1,11 @@
 import { forwardRef, useRef, useState } from "react";
-import type { Block, Check, CheckState, Reply, Review, TaskDetail } from "../api/types";
+import type { Block, Check, CheckMark, CheckState, Reply, Review, TaskDetail } from "../api/types";
 import { formatBinding } from "../keys/format";
 import { isMacPlatform } from "../keys/keymap";
 import { dateOf, formatWhen } from "../when";
 import { WaitsOn } from "./BlockCard";
 import { Clamp } from "./Clamp";
+import { PopUp } from "./PopUp";
 
 function Replies(props: { items: Reply[] }) {
   if (props.items.length === 0) return null;
@@ -61,13 +62,40 @@ const CHECK_LABELS: Record<CheckState, string> = { open: "Open", passed: "Passed
 /** The key that sends a reply: ⌘Return on macOS, Ctrl+Enter elsewhere. Return inserts a new line. */
 const SEND_BINDING = "mod+enter";
 
-function Checks(props: { items: Check[] }) {
+const CHECK_MARKS: CheckMark[] = ["open", "passed", "failed"];
+
+/** Sets check `n` (from 1) of the open review round; `from` is the state it had. */
+type SetCheck = (n: number, mark: CheckMark, from: CheckState) => void;
+
+/** A pop-up button per check when `onSet` is given; read-only badges otherwise. */
+function Checks(props: { items: Check[]; onSet?: SetCheck }) {
+  const { onSet } = props;
   if (props.items.length === 0) return null;
   return (
     <ul className="checks">
       {props.items.map((c, i) => (
         <li key={`${i}-${c.text}`}>
-          <span className={`badge badge-${c.state}`}>{CHECK_LABELS[c.state] ?? c.state}</span>
+          {onSet ? (
+            <PopUp
+              className="check-state"
+              aria-label={c.text}
+              value={c.state}
+              onChange={(e) => onSet(i + 1, e.target.value as CheckMark, c.state)}
+            >
+              {c.state === "unknown" && (
+                <option value="unknown" disabled>
+                  {CHECK_LABELS.unknown}
+                </option>
+              )}
+              {CHECK_MARKS.map((mark) => (
+                <option key={mark} value={mark}>
+                  {CHECK_LABELS[mark]}
+                </option>
+              ))}
+            </PopUp>
+          ) : (
+            <span className={`badge badge-${c.state}`}>{CHECK_LABELS[c.state] ?? c.state}</span>
+          )}
           <span>{c.text}</span>
         </li>
       ))}
@@ -75,12 +103,12 @@ function Checks(props: { items: Check[] }) {
   );
 }
 
-function ReviewBody(props: { review: Review; earlier: Review[] }) {
+function ReviewBody(props: { review: Review; earlier: Review[]; onSetCheck?: SetCheck }) {
   const { review, earlier } = props;
   return (
     <>
       {review.done && <p>{review.done}</p>}
-      <Checks items={review.checks} />
+      <Checks items={review.checks} onSet={props.onSetCheck} />
       {review.next && <p className="muted">Next: {review.next}</p>}
       <Replies items={review.feedback} />
       {earlier.length > 0 && (
@@ -106,6 +134,8 @@ interface ThreadViewProps {
   draft: string;
   onDraft: (text: string) => void;
   onSubmit: () => void;
+  /** Marks a check of the open review round. Omit to show the checks read-only. */
+  onSetCheck?: SetCheck;
   /** Saves a new "waits on". Omit to hide the control. */
   onSaveWaits?: (on: string) => void;
   editingWaits?: boolean;
@@ -198,7 +228,7 @@ export const ThreadView = forwardRef<HTMLTextAreaElement, ThreadViewProps>(funct
         />
       )}
       {block && <BlockBody block={block} onPick={props.onDraft} />}
-      {review && <ReviewBody review={review} earlier={task.past_reviews ?? []} />}
+      {review && <ReviewBody review={review} earlier={task.past_reviews ?? []} onSetCheck={props.onSetCheck} />}
       <textarea
         ref={ref}
         aria-label={review ? "Feedback" : "Reply"}

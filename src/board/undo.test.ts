@@ -30,6 +30,19 @@ describe("inverseOf", () => {
     expect(back("done")).toEqual({ kind: "status", number: 2, change: { kind: "done", clean: false } });
   });
 
+  it("marks a check back to the state it had", () => {
+    expect(inverseOf({ kind: "check", number: 4, n: 2, from: "open", to: "passed" })).toEqual({
+      kind: "check",
+      number: 4,
+      n: 2,
+      mark: "open",
+    });
+  });
+
+  it("cannot undo a check whose state tskdeck did not know", () => {
+    expect(inverseOf({ kind: "check", number: 4, n: 1, from: "unknown", to: "failed" })).toBeNull();
+  });
+
   it("replays the before input for an edit", () => {
     expect(
       inverseOf({ kind: "edit", number: 3, before: { title: "Old", unassign: true }, after: { title: "New" } }),

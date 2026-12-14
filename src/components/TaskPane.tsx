@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
-import type { EditInput, Place, Status, StatusChange, Step, StepOp, TaskDetail } from "../api/types";
+import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, Step, StepOp, TaskDetail } from "../api/types";
 import type { FlowResult } from "../board/flows";
 import { answerBlock, retryStatus, sendBack } from "../board/flows";
 import { projectLabelsOf } from "../board/sidebar";
@@ -548,6 +548,15 @@ export function TaskPane() {
     );
   }
 
+  function setCheck(n: number, mark: CheckMark, from: CheckState) {
+    if (!inTask) return;
+    void run(
+      { kind: "check", number: task.number, n, mark },
+      { kind: "check", number: task.number, n, from, to: mark },
+      "Mark Check",
+    );
+  }
+
   function archive() {
     if (!inTask) return;
     void run({ kind: "archive", number: task.number, archived: true }, { kind: "archive", number: task.number, archived: true }, "Archive").then(
@@ -793,6 +802,7 @@ export function TaskPane() {
           onEditWaits={() => setEditingWaits(true)}
           onCancelWaits={() => setEditingWaits(false)}
           onSaveWaits={saveWaits}
+          onSetCheck={setCheck}
           onFocusChange={setThreadFocused}
         />
       )}

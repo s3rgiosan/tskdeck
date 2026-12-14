@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detail, row } from "../test/fixtures";
+import { detail, reviewOn, row } from "../test/fixtures";
 import { applyOptimistic } from "./optimistic";
 
 describe("applyOptimistic", () => {
@@ -25,6 +25,28 @@ describe("applyOptimistic", () => {
     expect(
       status({ kind: "status", number: 1, change: { kind: "review", done: null, checks: [], next: null, on: null } }),
     ).toBe("review");
+  });
+
+  it("marks one check of the open review round in the rows and the detail", () => {
+    const review = {
+      ...reviewOn("you"),
+      checks: [
+        { text: "First", state: "open" as const },
+        { text: "Second", state: "open" as const },
+      ],
+    };
+    const rows = [row({ number: 1, status: "review", review })];
+    const d = detail({ number: 1, status: "review", review });
+    const out = applyOptimistic(rows, d, { kind: "check", number: 1, n: 2, mark: "failed" });
+    expect(out.rows[0].review?.checks.map((c) => c.state)).toEqual(["open", "failed"]);
+    expect(out.detail?.review?.checks.map((c) => c.state)).toEqual(["open", "failed"]);
+    expect(review.checks[1].state).toBe("open");
+  });
+
+  it("leaves a task alone when the check is not there", () => {
+    const d = detail({ number: 1, status: "review", review: reviewOn("you") });
+    const out = applyOptimistic([], d, { kind: "check", number: 1, n: 1, mark: "passed" });
+    expect(out.detail).toBe(d);
   });
 
   it("updates the matching detail and leaves other rows alone", () => {

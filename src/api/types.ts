@@ -5,6 +5,8 @@ export type Timestamp = [number, number];
 export type Status = "open" | "ready" | "started" | "blocked" | "review" | "done" | "unknown";
 /** `unknown` stands for a check state tsk reports that tskdeck does not recognise. */
 export type CheckState = "open" | "passed" | "failed" | "unknown";
+/** A check state `tsk checks set` accepts. */
+export type CheckMark = Exclude<CheckState, "unknown">;
 
 export interface AfterLink {
   task: number;

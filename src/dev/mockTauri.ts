@@ -3,7 +3,8 @@
 // `?fullscreen` and `?reduceTransparency` report those window states as on; `?overlay` opens tasks over the board;
 // `?rename` chooses Rename… from the first project's context menu; `?marks` starts multi-select with T3, T4 and T5
 // marked; `?unknown` gives T10 a status the app does not recognise; `?longnotes` gives T3 notes taller than six lines;
-// `?update` reports a newer release, which the sidebar card and Check Now show.
+// `?update` reports a newer release, which the sidebar card and Check Now show; `?manyprojects` adds 30 projects, so the
+// sidebar lists scroll, and `?sidebarscroll` also scrolls them to the end.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Block, ListOptions, Review, Settings, Status, TaskDetail, TaskRow, Timestamp } from "../api/types";
@@ -48,6 +49,7 @@ const review: Review = {
   checks: [
     { text: "Typing filters the list", state: "passed" },
     { text: "Escape clears the field", state: "open" },
+    { text: "The field keeps its text after a refresh", state: "failed" },
   ],
   next: null,
   on: "you",
@@ -89,6 +91,23 @@ const DETAIL: Record<number, Partial<TaskDetail>> = {
     ],
   },
 };
+
+if (params.has("manyprojects") || params.has("sidebarscroll")) {
+  for (let i = 1; i <= 30; i++) {
+    TASKS.push(row(100 + i, `Task in project ${i}`, "ready", { project: `/Users/example/project-${String(i).padStart(2, "0")}` }));
+  }
+}
+
+if (params.has("sidebarscroll")) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    setTimeout(() => {
+      const lists = document.querySelector(".sidebar-scroll");
+      lists?.scrollTo({ top: 90 });
+    }, 0);
+  });
+}
 
 if (params.has("longnotes")) {
   DETAIL[3] = {
@@ -144,6 +163,13 @@ function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
       const folded = title?.toLowerCase();
       if (folded === "desk") throw { kind: "refused", code: "invalid-title", message: "desk names the desk, not a project" };
       for (const r of TASKS) if (r.project === payload.path) r.project_title = title;
+      return null;
+    }
+    case "set_check": {
+      const checks = TASKS.find((r) => r.number === payload.number)?.review?.checks;
+      const check = checks?.[(payload.n as number) - 1];
+      if (!check) throw { kind: "refused", code: "unknown-check", message: `there is no check ${String(payload.n)}` };
+      check.state = payload.mark as Review["checks"][number]["state"];
       return null;
     }
     case "set_status":

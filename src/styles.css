@@ -38,6 +38,8 @@
   --shadow-modal: 0 10px 36px rgb(0 0 0 / 0.25);
   --toolbar-height: 66px;
   --toolbar-row: 52px;
+  /* Height of the fade where the sidebar rows scroll out of view. */
+  --scroll-edge: 8px;
   --toolbar-item-size: 36px;
   --traffic-lights: 96px;
   --font: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -356,21 +358,31 @@ input[type="search"]::-webkit-search-results-decoration {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* The toolbar row stays clear of the lists, which scroll below it, out from under the window controls. */
 .sidebar {
   background: var(--panel);
   display: flex;
   flex-direction: column;
   grid-area: side;
   min-height: 0;
+  overflow: hidden;
+  padding: calc(var(--toolbar-row) - var(--scroll-edge)) 0 10px;
+}
+
+/* Rows fade out over the top edge as they scroll; at rest that edge holds only padding. */
+.sidebar-scroll {
+  flex: 1 1 auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-edge));
+  mask-image: linear-gradient(to bottom, transparent, black var(--scroll-edge));
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--toolbar-row) 8px 10px;
+  padding: var(--scroll-edge) 8px 0;
 }
 
 /* A newer release, announced at the foot of the sidebar; it stays in view while the lists scroll. */
 .update-card {
   background: var(--surface);
   border-radius: 8px;
-  bottom: 0;
   box-shadow: 0 0 0 0.5px var(--separator);
   display: flex;
   flex-direction: column;
@@ -378,9 +390,8 @@ input[type="search"]::-webkit-search-results-decoration {
   font-size: 12px;
   gap: 8px;
   line-height: 1.35;
-  margin-top: auto;
+  margin: 8px 8px 0;
   padding: 10px;
-  position: sticky;
 }
 
 .update-card-text {
@@ -1232,6 +1243,11 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   align-items: baseline;
   display: flex;
   gap: 6px;
+}
+
+/* A long check text wraps; the pop-up button keeps the width of its longest state. */
+.checks .check-state {
+  flex: none;
 }
 
 .reply-meta {

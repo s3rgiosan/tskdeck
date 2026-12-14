@@ -260,32 +260,34 @@ export function Sidebar(props: { onRename: (path: string) => void }) {
 
   return (
     <nav className="sidebar" aria-label="Views">
-      <div className="side-group">
-        <div className="side-title" id="side-title-views">
-          Views
-        </div>
-        {renderList("views", [model.desk, model.all])}
-      </div>
-      {sections.map(({ name, items }) => (
-        <div className="side-group" key={name}>
-          <div className="side-title" id={`side-title-${name}`}>
-            {TITLES[name]}
+      <div className="sidebar-scroll">
+        <div className="side-group">
+          <div className="side-title" id="side-title-views">
+            Views
           </div>
-          {filter?.section === name && (
-            <input
-              ref={filterInput}
-              className="side-filter"
-              aria-label={`Filter ${TITLES[name].toLowerCase()}`}
-              placeholder="Filter"
-              value={filter.text}
-              onChange={(e) => onFilterChange(e.target.value)}
-              onKeyDown={onFilterKeyDown}
-            />
-          )}
-          {renderList(name, items)}
-          {items.length === 0 && <div className="side-empty">{filter?.section === name ? "No match" : "None"}</div>}
+          {renderList("views", [model.desk, model.all])}
         </div>
-      ))}
+        {sections.map(({ name, items }) => (
+          <div className="side-group" key={name}>
+            <div className="side-title" id={`side-title-${name}`}>
+              {TITLES[name]}
+            </div>
+            {filter?.section === name && (
+              <input
+                ref={filterInput}
+                className="side-filter"
+                aria-label={`Filter ${TITLES[name].toLowerCase()}`}
+                placeholder="Filter"
+                value={filter.text}
+                onChange={(e) => onFilterChange(e.target.value)}
+                onKeyDown={onFilterKeyDown}
+              />
+            )}
+            {renderList(name, items)}
+            {items.length === 0 && <div className="side-empty">{filter?.section === name ? "No match" : "None"}</div>}
+          </div>
+        ))}
+      </div>
       <UpdateCard />
     </nav>
   );
