@@ -92,8 +92,7 @@ pub fn parse_refusal(stderr: &str) -> (String, String) {
     let first = stderr.lines().next().unwrap_or("");
     if let Some(rest) = first.strip_prefix("tsk ") {
         let mut parts = rest.splitn(3, ": ");
-        if let (Some(cmd), Some(code), Some(message)) = (parts.next(), parts.next(), parts.next())
-        {
+        if let (Some(cmd), Some(code), Some(message)) = (parts.next(), parts.next(), parts.next()) {
             let code_ok = !code.is_empty() && !code.contains(char::is_whitespace);
             if !cmd.is_empty() && code_ok {
                 return (code.to_string(), message.trim().to_string());
@@ -343,8 +342,14 @@ mod tests {
                 message: "title is empty".into()
             })
         );
-        assert!(matches!(fake("", "bad flag", 2).run(&[]), Err(TskError::Usage { .. })));
-        assert!(matches!(fake("", "disk", 3).run(&[]), Err(TskError::Store { .. })));
+        assert!(matches!(
+            fake("", "bad flag", 2).run(&[]),
+            Err(TskError::Usage { .. })
+        ));
+        assert!(matches!(
+            fake("", "disk", 3).run(&[]),
+            Err(TskError::Store { .. })
+        ));
         assert_eq!(
             fake("", "boom", 9).run(&[]),
             Err(TskError::Unexpected {

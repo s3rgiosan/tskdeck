@@ -35,6 +35,7 @@ import { Loading } from "./Loading";
 import { Sidebar } from "./Sidebar";
 import type { PaneSize } from "./Splitter";
 import { Splitter, useStoredWidth } from "./Splitter";
+import { SymbolIcon } from "./SymbolIcon";
 import { TaskOverlay } from "./TaskOverlay";
 import { TaskPane } from "./TaskPane";
 import { Toolbar } from "./Toolbar";
@@ -79,7 +80,6 @@ function targetStatus(change: StatusChange, label: string) {
     number: r.number,
     from: r.status,
     to: statusOf(change),
-    dispatched: change.kind === "start" && change.dispatch && r.assignee !== null,
   }));
   void useDeck.getState().runBulk(cmds, changes, label).then(finishBulk);
 }
@@ -221,6 +221,11 @@ export function Shell() {
   const errorInPane = useDeck((s) => s.errorTask !== null && s.errorTask === s.openTask);
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("tskdeck.sidebarWidth", SIDEBAR_SIZE);
   const [paneWidth, setPaneWidth] = useStoredWidth("tskdeck.paneWidth", PANE_SIZE);
+  // The open task's pane shows the notice about that task.
+  const notice = useDeck((s) => {
+    const inPane = s.openTask !== null && s.notice?.task === s.openTask;
+    return inPane ? null : s.notice;
+  });
   const keymap = useMemo(() => resolveKeymap(settings.keymap), [settings.keymap]);
   const accelerators = useMemo(() => menuAccelerators(keymap), [keymap]);
   const width = useWindowWidth();
@@ -448,6 +453,7 @@ export function Shell() {
   );
   const widths = { "--sidebar-width": `${sidebarWidth}px`, "--pane-width": `${paneWidth}px` } as CSSProperties;
   const showMarkbar = markMode || marked > 0;
+  const showNotice = notice !== null && !showMarkbar;
 
   return (
     <div className={sidebarHidden ? "shell is-sidebar-hidden" : "shell"} style={widths}>
@@ -469,10 +475,27 @@ export function Shell() {
         onToggleSidebar={toggleSidebar}
         onNewTask={capture}
       />
-      <main className={showMarkbar ? "main has-markbar" : "main"}>
+      <main className={showMarkbar || showNotice ? "main has-markbar" : "main"}>
         {showMarkbar && (
           <div className="markbar" role="status">
             {marked} marked. Esc leaves multi-select.
+          </div>
+        )}
+        {showNotice && (
+          <div className="markbar notice" role="status">
+            <span>
+              {notice.task !== null && `T${notice.task} · `}
+              {notice.text}.
+            </span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={() => useDeck.setState({ notice: null })}
+            >
+              <SymbolIcon name="xmark" />
+            </button>
           </div>
         )}
         <Board onNewTask={capture} />

@@ -10,17 +10,17 @@ tskdeck shows the board next to an always-visible sidebar of views, projects, th
 
 ## Requirements
 
-- [tsk 0.13.0 or later](https://gettsk.sh/docs/install/). Project titles need tsk 0.14.0 or later.
+- [tsk 0.14.0 or later](https://gettsk.sh/docs/install/).
 
 tskdeck finds `tsk` from the path set in settings, then the login shell's `PATH`, then the default install locations. It respects `TSK_STATE_DIR`.
 
 ## What works
 
 - Sidebar with Views (Desk, All projects), Projects, Threads and Assignees, each with a live task count.
-- Project names: right-click a project in the sidebar and choose Rename… to give it a name shown wherever the project appears. On tsk 0.14.0 or later the name is the tsk project title, so the terminal board and `tsk -p` use it too, and the names tskdeck kept in its settings move into tsk at launch. On older tsk, tskdeck keeps the name in its own settings.
+- Project names: right-click a project in the sidebar and choose Rename… to give it a name shown wherever the project appears. The name is the tsk project title, so the terminal board and `tsk -p` use it too. Names that an older tskdeck kept in its settings move into tsk at launch.
 - Board with the NEEDS YOU, IN MOTION and ON DECK sections, plus group and sort controls.
 - Task view beside the board or as an overlay: title and notes edited in place, status, assignee and "runs after", steps, activity, and Done, Reply and Archive actions.
-- The blocked and review workflow: block and review cards, options, replies, approve and send back, and changing who a task waits on. Review checks are shown read-only.
+- The blocked and review workflow: block and review cards, options, replies, approve and send back, and changing who a task waits on. Each check of the open review round can be marked Open, Passed or Failed, and a review sent back tells the agent which checks failed.
 - Quick capture of new tasks inside the app window.
 - Search, multi-select with bulk actions, and undo for changes made in tskdeck.
 - The done drawer with archived tasks and unarchive.
@@ -31,7 +31,6 @@ tskdeck finds `tsk` from the path set in settings, then the login shell's `PATH`
 
 - Moving tasks between threads or projects.
 - Deleting tasks.
-- Marking review checks passed or failed.
 - A system-wide capture shortcut; capture works inside the tskdeck window.
 - Archiving projects, folding groups, and hiding agent live lines.
 - Running inside Herdr UI.

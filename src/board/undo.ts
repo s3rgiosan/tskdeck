@@ -1,4 +1,4 @@
-import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, StepOp } from "../api/types";
+import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, StatusOutcome, StepOp } from "../api/types";
 
 export type Command =
   | { kind: "status"; number: number; change: StatusChange }
@@ -6,19 +6,25 @@ export type Command =
   | { kind: "step"; number: number; op: StepOp }
   /** `n` counts the open review round's checks from 1. */
   | { kind: "check"; number: number; n: number; mark: CheckMark }
-  | { kind: "archive"; number: number; archived: boolean };
+  | { kind: "archive"; number: number; archived: boolean }
+  /** Brings back the archived project at `path`, which task `number` belongs to. */
+  | { kind: "restoreProject"; number: number; path: string };
 
 export type Change =
-  | { kind: "status"; number: number; from: Status; to: Status; dispatched: boolean }
-  | { kind: "edit"; number: number; before: EditInput; after: EditInput }
+  /** `launched` is true when the change launched the task's agent. */
+  | { kind: "status"; number: number; from: Status; to: Status; launched?: boolean }
+  /** `before` is null when tsk refuses the edit that would restore the earlier values. */
+  | { kind: "edit"; number: number; before: EditInput | null; after: EditInput }
   | {
       kind: "step";
       number: number;
       op: StepOp;
-      before: { text?: string; place?: Place; newId?: string };
+      /** `done` is true for a removed step that was checked. */
+      before: { text?: string; place?: Place; newId?: string; done?: boolean };
     }
   | { kind: "check"; number: number; n: number; from: CheckState; to: CheckMark }
   | { kind: "archive"; number: number; archived: boolean }
+  | { kind: "restoreProject"; number: number }
   | { kind: "capture"; number: number }
   | { kind: "reply"; number: number };
 
@@ -63,16 +69,29 @@ function inverseStep(change: Extract<Change, { kind: "step" }>): Command | null 
   }
 }
 
+/**
+ * `change` with what tsk reported about it. The tasks that a completion started come first, as changes
+ * of their own: undo runs from the last change to the first, so it takes the completion back before it
+ * makes them ready again.
+ */
+export function withOutcome(change: Change, outcome: StatusOutcome): Change[] {
+  if (change.kind !== "status") return [change];
+  const released = outcome.released.map(
+    ({ number, launched }): Change => ({ kind: "status", number, from: "ready", to: "started", launched }),
+  );
+  return [...released, { ...change, launched: outcome.launched }];
+}
+
 /** The command that reverses `change`, or null when it cannot be reversed. */
 export function inverseOf(change: Change): Command | null {
   switch (change.kind) {
     case "status": {
-      if (change.dispatched) return null;
+      if (change.launched) return null;
       const back = statusChangeTo(change.from);
       return back ? { kind: "status", number: change.number, change: back } : null;
     }
     case "edit":
-      return { kind: "edit", number: change.number, input: change.before };
+      return change.before === null ? null : { kind: "edit", number: change.number, input: change.before };
     case "step":
       return inverseStep(change);
     // tsk cannot set a state that tskdeck does not know, so that change has no inverse.

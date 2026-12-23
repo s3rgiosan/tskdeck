@@ -33,7 +33,8 @@ describe("Board grouped by project", () => {
   });
 
   it("heads a named project's rows with its name", () => {
-    useDeck.setState({ settings: { ...useDeck.getState().settings, projectNames: { [A]: "Alpha" } } });
+    const rows = useDeck.getState().rows.map((r) => (r.project === A ? { ...r, project_title: "Alpha" } : r));
+    useDeck.setState({ rows, allRows: rows });
     render(<Board onNewTask={() => {}} />);
     expect(groupTitles()).toEqual(["Alpha", "wp-content"]);
     expect(screen.getByRole("group", { name: "In Motion — Alpha" })).toBeInTheDocument();
@@ -44,6 +45,21 @@ describe("Board grouped by project", () => {
     useDeck.setState({ rows, allRows: rows });
     render(<Board onNewTask={() => {}} />);
     expect(groupTitles()).toEqual(["desk"]);
+  });
+});
+
+describe("Board grouped by thread", () => {
+  it("heads each thread one time in Needs You and moves the cursor in the order shown", () => {
+    const rows = [
+      row({ number: 1, status: "blocked", group: "#a" }),
+      row({ number: 2, status: "blocked", group: "#b" }),
+      row({ number: 3, status: "review", group: "#a" }),
+    ];
+    useDeck.setState({ rows, allRows: rows, cursor: 1, options: { ...useDeck.getState().options, group: "thread" } });
+    render(<Board onNewTask={() => {}} />);
+    expect(groupTitles()).toEqual(["#a", "#b"]);
+    useDeck.getState().moveCursor(1);
+    expect(useDeck.getState().cursor).toBe(3);
   });
 });
 

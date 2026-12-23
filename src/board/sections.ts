@@ -1,4 +1,4 @@
-import type { TaskRow } from "../api/types";
+import type { Group, TaskRow } from "../api/types";
 
 export type SectionId = "needsYou" | "inMotion" | "onDeck" | "done";
 
@@ -9,11 +9,11 @@ export interface BoardModel {
   inbox: TaskRow[];
 }
 
-export function sectionOf(row: TaskRow, liveNumbers: ReadonlySet<number>): SectionId {
+export function sectionOf(row: TaskRow, openNumbers: ReadonlySet<number>): SectionId {
   switch (row.status) {
     case "blocked":
     case "review":
-      return waitSection((row.block ?? row.review)?.on, liveNumbers);
+      return waitSection((row.block ?? row.review)?.on, openNumbers);
     case "started":
       return "inMotion";
     case "ready":
@@ -27,10 +27,32 @@ export function sectionOf(row: TaskRow, liveNumbers: ReadonlySet<number>): Secti
   }
 }
 
-export function buildBoard(rows: TaskRow[], liveNumbers: ReadonlySet<number>): BoardModel {
+/** The key that tells a row's group apart. tsk names a project group by its folder, so projects go by path. */
+export function groupKeyOf(row: TaskRow, grouping: Group): string | null {
+  return (grouping === "project" ? row.project : null) ?? row.group ?? null;
+}
+
+/** The rows with each group's rows together, in the order in which the groups first appear. */
+function gathered(rows: TaskRow[], grouping: Group): TaskRow[] {
+  const groups = new Map<string | null, TaskRow[]>();
+  for (const row of rows) {
+    const key = groupKeyOf(row, grouping);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()].flat();
+}
+
+/**
+ * The rows by board section. `openNumbers` holds the tasks that are not done, and `grouping` is the
+ * grouping the rows were listed with. tsk groups the rows of each status, and a section can join two
+ * statuses, so each section's groups are gathered here.
+ */
+export function buildBoard(rows: TaskRow[], openNumbers: ReadonlySet<number>, grouping: Group = "none"): BoardModel {
   const board: BoardModel = { needsYou: [], inMotion: [], ready: [], inbox: [] };
   for (const row of rows) {
-    const section = sectionOf(row, liveNumbers);
+    const section = sectionOf(row, openNumbers);
     switch (section) {
       case "needsYou":
         board.needsYou.push(row);
@@ -49,21 +71,35 @@ export function buildBoard(rows: TaskRow[], liveNumbers: ReadonlySet<number>): B
         break;
     }
   }
-  return board;
+  return {
+    needsYou: gathered(board.needsYou, grouping),
+    inMotion: gathered(board.inMotion, grouping),
+    ready: gathered(board.ready, grouping),
+    inbox: gathered(board.inbox, grouping),
+  };
 }
 
-/** Numbers of every non-done row in the `--all` live listing. */
-export function liveNumbersOf(allRows: TaskRow[]): Set<number> {
-  return new Set(allRows.filter((r) => r.status !== "done").map((r) => r.number));
+/** The number of the task that a stored `on` waits on, or null. */
+function awaitedTask(on: string | undefined): number | null {
+  const match = /^task:(\d+)$/.exec(on ?? "");
+  return match ? Number(match[1]) : null;
 }
 
-function waitSection(on: string | undefined, liveNumbers: ReadonlySet<number>): SectionId {
-  if (on === undefined || on === "you") {
-    return "needsYou";
-  }
-  const match = /^task:(\d+)$/.exec(on);
-  if (match) {
-    return liveNumbers.has(Number(match[1])) ? "inMotion" : "needsYou";
-  }
-  return "inMotion";
+/** Numbers of the tasks that are not done: those in the live `--all` listing, and the archived ones in `archivedOpen`. */
+export function openNumbersOf(allRows: TaskRow[], archivedOpen: number[]): Set<number> {
+  return new Set([...allRows.filter((r) => r.status !== "done").map((r) => r.number), ...archivedOpen]);
+}
+
+/** The tasks that rows of the live `--all` listing wait on and that the listing lacks: archived, done or deleted ones. */
+export function missingWaits(allRows: TaskRow[]): number[] {
+  const listed = new Set(allRows.map((r) => r.number));
+  const awaited = allRows.map((r) => awaitedTask((r.block ?? r.review)?.on));
+  return [...new Set(awaited.filter((n): n is number => n !== null && !listed.has(n)))];
+}
+
+/** A wait on a task needs you once that task is done or deleted; an archived task can still finish. */
+function waitSection(on: string | undefined, openNumbers: ReadonlySet<number>): SectionId {
+  if (on === undefined || on === "you") return "needsYou";
+  const task = awaitedTask(on);
+  return task === null || openNumbers.has(task) ? "inMotion" : "needsYou";
 }

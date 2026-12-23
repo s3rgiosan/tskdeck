@@ -66,10 +66,12 @@ export interface TaskRow {
   project_title?: string | null;
   thread: string | null;
   assignee: string | null;
+  /** `person` or `agent`; null without an assignee. */
   assignee_kind: string | null;
   base: string | null;
   after: AfterLink[];
   before: number[];
+  /** `archived` for a task archived on its own, `project archived` for one archived with its project. */
   archived?: string | null;
   group?: string | null;
   block?: Block | null;
@@ -189,8 +191,8 @@ export interface Settings {
   tskPath: string | null;
   sidebarHidden: boolean;
   /**
-   * Names given to projects in tskdeck, keyed by the project's full path. tskdeck shows them when tsk
-   * keeps no project titles; with titles, it holds only the names tsk has not taken yet.
+   * Project names that tsk has not taken as titles yet, keyed by the project's full path. Each launch
+   * tries to move them into tsk.
    */
   projectNames: Record<string, string>;
   /** Whether tskdeck looks for a newer release after launch and once a day. */
@@ -216,11 +218,25 @@ export interface UpdateCheckResult {
   error: string | null;
 }
 
+/** A task that started because the last task it ran after was done. */
+export interface Released {
+  number: number;
+  /** Whether tsk launched the task's agent. */
+  launched: boolean;
+}
+
+/** What a status change did besides the new status. */
+export interface StatusOutcome {
+  /** Whether tsk launched the task's agent. */
+  launched: boolean;
+  /** What tsk did not do, such as a launch or a delivery, and why. */
+  note: string | null;
+  released: Released[];
+}
+
 export interface TskInfo {
   path: string;
   version: string;
   supported: boolean;
   minimum: string;
-  /** Whether this tsk keeps project titles (tsk 0.14.0 and later). */
-  projectTitles: boolean;
 }

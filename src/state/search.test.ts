@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, onBoardChanged } from "../api/client";
-import { detail, row } from "../test/fixtures";
+import { detail, outcome, row } from "../test/fixtures";
 import { resetBoardReads, resetBoardSubscription, useDeck } from "./store";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -81,7 +81,7 @@ describe("search", () => {
       callback = cb;
       return () => {};
     });
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ openMode: "beside", keymap: {}, tskPath: null, sidebarHidden: false, projectNames: {}, checkForUpdates: true });
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 1 })]);
     await useDeck.getState().init();
@@ -94,14 +94,14 @@ describe("search", () => {
 describe("undo", () => {
   const done = (n: number) => ({
     cmd: { kind: "status" as const, number: n, change: { kind: "done" as const, clean: false } },
-    change: { kind: "status" as const, number: n, from: "started" as const, to: "done" as const, dispatched: false },
+    change: { kind: "status" as const, number: n, from: "started" as const, to: "done" as const },
   });
 
   it("undoes a bulk done as one entry", async () => {
     useDeck.setState({
       rows: [row({ number: 1, status: "started" }), row({ number: 2, status: "started" })],
     });
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     vi.mocked(api.listScope).mockResolvedValue([]);
     await useDeck.getState().runBulk([done(1).cmd, done(2).cmd], [done(1).change, done(2).change], "Done");
     expect(useDeck.getState().undo).toHaveLength(1);
@@ -119,6 +119,7 @@ describe("undo", () => {
     useDeck.setState({ rows: [row({ number: 4, status: "started" }), row({ number: 7, status: "started" })] });
     vi.mocked(api.setStatus).mockImplementation(async (n: number) => {
       if (n === 7) throw { kind: "refused", code: "x", message: "T3 is not done" };
+      return outcome();
     });
     vi.mocked(api.listScope).mockResolvedValue([]);
     await useDeck.getState().runBulk([done(4).cmd, done(7).cmd], [done(4).change, done(7).change], "Done");
@@ -128,13 +129,13 @@ describe("undo", () => {
 
   it("never pushes an entry with a null inverse and says so on undo", async () => {
     useDeck.setState({ rows: [row({ number: 1, status: "ready" })] });
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ launched: true }));
     vi.mocked(api.listScope).mockResolvedValue([]);
     await useDeck
       .getState()
       .run(
         { kind: "status", number: 1, change: { kind: "start", dispatch: true, again: false, force: false } },
-        { kind: "status", number: 1, from: "ready", to: "started", dispatched: true },
+        { kind: "status", number: 1, from: "ready", to: "started" },
         "Start",
       );
     expect(useDeck.getState().undo).toHaveLength(0);
@@ -183,12 +184,12 @@ describe("undo robustness", () => {
       number: n,
       from: "started" as const,
       to: "done" as const,
-      dispatched: false,
     });
     useDeck.setState({ undo: [{ label: "Done", changes: [done(1), done(2), done(3)] }] });
     vi.mocked(api.listScope).mockResolvedValue([]);
     vi.mocked(api.setStatus).mockImplementation(async (n: number) => {
       if (n === 2) throw { kind: "refused", code: "x", message: "nope" };
+      return outcome();
     });
     await useDeck.getState().undoLast();
     const { undo, error } = useDeck.getState();

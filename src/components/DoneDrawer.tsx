@@ -10,6 +10,11 @@ const EMPTY_NOTES: Record<string, string> = {
   Archived: "Tasks you archive show up here.",
 };
 
+/** Whether the task is archived only because its project is. */
+function archivedWithProject(row: TaskRow): boolean {
+  return row.archived === "project archived" && row.project !== null;
+}
+
 /** Rows with a count in a heading; `heading` renders the title, which the drawer's header can hold instead. */
 function List(props: {
   title: string;
@@ -77,7 +82,7 @@ function List(props: {
               <span className="row-title">{r.title}</span>
               {onRestore && (
                 <button type="button" onClick={() => onRestore(r)}>
-                  Restore
+                  {archivedWithProject(r) ? "Restore Project" : "Restore"}
                 </button>
               )}
             </li>
@@ -131,8 +136,12 @@ export function DoneDrawer(props: { onClose: () => void }) {
   }, [load]);
 
   async function restore(row: TaskRow) {
-    const change = { kind: "archive" as const, number: row.number, archived: false };
-    await run({ kind: "archive", number: row.number, archived: false }, change, "Restore");
+    const { number, project } = row;
+    if (archivedWithProject(row) && project !== null) {
+      await run({ kind: "restoreProject", number, path: project }, { kind: "restoreProject", number }, "Restore Project");
+    } else {
+      await run({ kind: "archive", number, archived: false }, { kind: "archive", number, archived: false }, "Restore");
+    }
     await load();
   }
 

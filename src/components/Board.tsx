@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import { showTaskMenu } from "../api/client";
 import type { TaskRow } from "../api/types";
-import { buildBoard, liveNumbersOf } from "../board/sections";
+import { buildBoard, groupKeyOf, openNumbersOf } from "../board/sections";
 import { projectLabelsOf } from "../board/sidebar";
 import { STATUS_LABELS } from "../board/status";
 import { isTextTarget } from "../keys/keymap";
-import { boardOrder, filterRows, useDeck } from "../state/store";
+import { filterRows, rowsInOrder, useDeck } from "../state/store";
 import { useProjectNames } from "../state/projectNames";
 import { Loading } from "./Loading";
 import { SymbolIcon } from "./SymbolIcon";
@@ -85,9 +85,6 @@ function RowView(props: {
 
 /** A row's group: the key that tells groups apart and the name its heading shows. */
 type GroupOf = (row: TaskRow) => { key: string; name: string } | null;
-
-/** The group tsk gives a row. */
-const TSK_GROUP: GroupOf = (row) => (row.group ? { key: row.group, name: row.group } : null);
 
 /** Consecutive rows that share a group. */
 function chunksOf(rows: TaskRow[], groupOf: GroupOf): { key: string | null; group: string | null; rows: TaskRow[] }[] {
@@ -179,6 +176,7 @@ export function Board(props: { onNewTask: () => void }) {
   const query = useDeck((s) => s.query);
   const searchIndex = useDeck((s) => s.searchIndex);
   const allRows = useDeck((s) => s.allRows);
+  const archivedOpen = useDeck((s) => s.archivedOpen);
   const loaded = useDeck((s) => s.loaded);
   const cursor = useDeck((s) => s.cursor);
   const marks = useDeck((s) => s.marks);
@@ -190,15 +188,20 @@ export function Board(props: { onNewTask: () => void }) {
   const grouping = useDeck((s) => s.options.group);
 
   const rows = useMemo(() => filterRows(allListed, query, searchIndex), [allListed, query, searchIndex]);
-  const board = useMemo(() => buildBoard(rows, liveNumbersOf(allRows)), [rows, allRows]);
-  const order = useMemo(() => boardOrder(rows, allRows), [rows, allRows]);
+  const board = useMemo(
+    () => buildBoard(rows, openNumbersOf(allRows, archivedOpen), grouping),
+    [rows, allRows, archivedOpen, grouping],
+  );
+  const order = useMemo(() => rowsInOrder(board), [board]);
   const shownRows = useMemo(() => [...allRows, ...allListed], [allRows, allListed]);
   const projectNames = useProjectNames(shownRows);
   // tsk names a project group by its folder, so projects are grouped by path and headed by their label.
   const groupOf = useMemo((): GroupOf => {
-    if (grouping !== "project") return TSK_GROUP;
-    const labels = projectLabelsOf(shownRows, projectNames);
-    return (row) => (row.project ? { key: row.project, name: labels.get(row.project) ?? row.project } : TSK_GROUP(row));
+    const labels = grouping === "project" ? projectLabelsOf(shownRows, projectNames) : new Map<string, string>();
+    return (row) => {
+      const key = groupKeyOf(row, grouping);
+      return key === null ? null : { key, name: labels.get(key) ?? key };
+    };
   }, [grouping, shownRows, projectNames]);
   const list = useRef<HTMLDivElement>(null);
   function pick(row: TaskRow) {

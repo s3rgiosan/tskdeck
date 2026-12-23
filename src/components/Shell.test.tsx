@@ -21,7 +21,7 @@ import {
 import type { TaskRow } from "../api/types";
 import { resetBoardReads, useDeck } from "../state/store";
 import { useUpdates } from "../state/updates";
-import { blockOn, detail, row } from "../test/fixtures";
+import { blockOn, detail, outcome, row } from "../test/fixtures";
 import { Shell } from "./Shell";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -73,11 +73,11 @@ function subscriber<T extends (...args: never[]) => void>(subscribe: (cb: T) => 
   }) as T;
 }
 
-async function mountWith(rows: TaskRow[], { projectTitles = false } = {}) {
-  vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles });
+async function mountWith(rows: TaskRow[]) {
+  vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
   vi.mocked(api.getSettings).mockResolvedValue({ openMode: "beside", keymap: {}, tskPath: null, sidebarHidden: false, projectNames: {}, checkForUpdates: true });
   vi.mocked(api.listScope).mockResolvedValue(rows);
-  vi.mocked(api.setStatus).mockResolvedValue();
+  vi.mocked(api.setStatus).mockResolvedValue(outcome());
   vi.mocked(api.setArchived).mockResolvedValue();
   vi.mocked(api.getTask).mockResolvedValue(detail(rows[0]));
   vi.mocked(onBoardChanged).mockResolvedValue(() => {});
@@ -166,7 +166,7 @@ describe("palette and settings keys", () => {
 
 describe("loading", () => {
   it("shows a spinner on the board until the first listing arrives", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ openMode: "beside", keymap: {}, tskPath: null, sidebarHidden: false, projectNames: {}, checkForUpdates: true });
     vi.mocked(api.listScope).mockReturnValue(new Promise(() => {}));
     vi.mocked(onBoardChanged).mockResolvedValue(() => {});
@@ -243,7 +243,7 @@ describe("dialogs and errors", () => {
     expect(useDeck.getState().modalOpen).toBe(false);
     await userEvent.keyboard("{Control>},{/Control}");
     expect(api.openSettings).toHaveBeenCalledTimes(1);
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     await userEvent.click(screen.getByRole("button", { name: "Check Again" }));
     await screen.findByRole("listbox", { name: "Tasks" });
     expect(screen.queryByRole("dialog", { name: "New Task" })).not.toBeInTheDocument();
@@ -321,7 +321,7 @@ describe("tsk missing screen", () => {
 
   it("looks for tsk again from the check again button", async () => {
     await mountMissing();
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 3, status: "ready" })]);
     await userEvent.click(screen.getByRole("button", { name: "Check Again" }));
     expect(await screen.findByRole("listbox", { name: "Tasks" })).toBeInTheDocument();
@@ -580,7 +580,7 @@ describe("sidebar", () => {
 
   it("starts hidden when the saved settings say so", async () => {
     vi.mocked(api.getSettings).mockResolvedValue({ openMode: "beside", keymap: {}, tskPath: null, sidebarHidden: true, projectNames: {}, checkForUpdates: true });
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 3 })]);
     vi.mocked(onBoardChanged).mockResolvedValue(() => {});
     render(<Shell />);
@@ -716,7 +716,7 @@ describe("tasks over the board", () => {
 
 describe("board empty state", () => {
   it("offers New Task when the board has no tasks", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ openMode: "beside", keymap: {}, tskPath: null, sidebarHidden: false, projectNames: {}, checkForUpdates: true });
     vi.mocked(api.listScope).mockResolvedValue([]);
     vi.mocked(onBoardChanged).mockResolvedValue(() => {});
@@ -1035,12 +1035,31 @@ describe("Escape order", () => {
   });
 });
 
+describe("notice", () => {
+  it("says at the foot of the board why a start launched no agent, until it is dismissed", async () => {
+    await mountWith([row({ number: 4, status: "ready", assignee: "claude", assignee_kind: "agent" })]);
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ note: "no agent launched: outside Herdr or Rex" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
+    const bar = await screen.findByText("T4 · No agent launched: outside Herdr or Rex.");
+    await userEvent.click(within(bar.parentElement as HTMLElement).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/No agent launched/)).not.toBeInTheDocument();
+  });
+
+  it("shows a notice about several tasks while no task is open", async () => {
+    await mountWith([row({ number: 4, status: "ready" })]);
+    act(() => useDeck.setState({ notice: { task: null, text: "T1: one. T2: two" } }));
+    expect(screen.getByText("T1: one. T2: two.")).toBeInTheDocument();
+  });
+});
+
 describe("project names", () => {
   const path = "/home/test/a/wordpress/wp-content";
 
   it("renames a project from its context menu in the sidebar", async () => {
-    vi.mocked(api.saveSettings).mockResolvedValue();
     await mountWith([row({ number: 3, status: "started", project: path })]);
+    vi.mocked(api.setProjectTitle).mockImplementation(async () => {
+      vi.mocked(api.listScope).mockResolvedValue([row({ number: 3, status: "started", project: path, project_title: "Alpha" })]);
+    });
     const sidebar = screen.getByRole("navigation", { name: "Views" });
     fireEvent.contextMenu(within(sidebar).getByText("wp-content"));
     expect(showPullDown).toHaveBeenCalledWith(
@@ -1056,10 +1075,8 @@ describe("project names", () => {
     expect(within(dialog).getByText(path)).toBeInTheDocument();
     expect(field).toHaveAccessibleDescription(`${path} Leave empty to use the folder name.`);
     await userEvent.type(field, "Alpha{Enter}");
-    await vi.waitFor(() =>
-      expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ projectNames: { [path]: "Alpha" } })),
-    );
-    expect(screen.queryByRole("dialog", { name: "Rename Project" })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename Project" })).not.toBeInTheDocument());
+    expect(api.setProjectTitle).toHaveBeenCalledWith(path, "Alpha");
     expect(within(sidebar).getByText("Alpha")).toBeInTheDocument();
   });
 
@@ -1076,28 +1093,8 @@ describe("project names", () => {
     expect(screen.queryByRole("dialog", { name: "Rename Project" })).not.toBeInTheDocument();
   });
 
-  it("starts the field with the project's current name", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
-    vi.mocked(api.getSettings).mockResolvedValue({
-      openMode: "beside",
-      keymap: {},
-      tskPath: null,
-      sidebarHidden: false,
-      projectNames: { [path]: "Alpha" },
-      checkForUpdates: true,
-    });
-    vi.mocked(api.listScope).mockResolvedValue([row({ number: 3, status: "started", project: path })]);
-    vi.mocked(onBoardChanged).mockResolvedValue(() => {});
-    render(<Shell />);
-    const sidebar = await screen.findByRole("navigation", { name: "Views" });
-    fireEvent.contextMenu(await within(sidebar).findByText("Alpha"));
-    subscriber(onMenu)("pane-rename-project");
-    const dialog = await screen.findByRole("dialog", { name: "Rename Project" });
-    expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("Alpha");
-  });
-
   it("renames a project through tsk and shows the title tsk keeps", async () => {
-    await mountWith([row({ number: 3, status: "started", project: path })], { projectTitles: true });
+    await mountWith([row({ number: 3, status: "started", project: path })]);
     vi.mocked(api.setProjectTitle).mockImplementation(async () => {
       vi.mocked(api.listScope).mockResolvedValue([row({ number: 3, status: "started", project: path, project_title: "Alpha Site" })]);
     });
@@ -1113,7 +1110,7 @@ describe("project names", () => {
   });
 
   it("keeps the rename sheet open with tsk's refusal", async () => {
-    await mountWith([row({ number: 3, status: "started", project: path })], { projectTitles: true });
+    await mountWith([row({ number: 3, status: "started", project: path })]);
     vi.mocked(api.setProjectTitle).mockRejectedValue({ kind: "refused", code: "title-taken", message: "title alpha is used by /home/test/b" });
     const sidebar = screen.getByRole("navigation", { name: "Views" });
     fireEvent.contextMenu(within(sidebar).getByText("wp-content"));
@@ -1128,7 +1125,7 @@ describe("project names", () => {
   });
 
   it("starts the field with the title tsk keeps for the project", async () => {
-    await mountWith([row({ number: 3, status: "started", project: path, project_title: "Alpha" })], { projectTitles: true });
+    await mountWith([row({ number: 3, status: "started", project: path, project_title: "Alpha" })]);
     const sidebar = screen.getByRole("navigation", { name: "Views" });
     fireEvent.contextMenu(within(sidebar).getByText("Alpha"));
     subscriber(onMenu)("pane-rename-project");
@@ -1139,8 +1136,7 @@ describe("project names", () => {
   });
 
   it("titles the window with a project's name", async () => {
-    await mountWith([row({ number: 3, status: "started", project: path })]);
-    useDeck.setState({ settings: { ...useDeck.getState().settings, projectNames: { [path]: "Alpha" } } });
+    await mountWith([row({ number: 3, status: "started", project: path, project_title: "Alpha" })]);
     await useDeck.getState().selectScope({ kind: "project", path });
     await vi.waitFor(() => expect(setWindowTitle).toHaveBeenCalledWith("Alpha"));
   });

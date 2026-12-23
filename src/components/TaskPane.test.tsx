@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, onMenu, showPullDown } from "../api/client";
 import { useDeck } from "../state/store";
-import { blockOn, detail, reviewOn, row } from "../test/fixtures";
+import { blockOn, detail, outcome, reviewOn, row } from "../test/fixtures";
 import { BlockCard } from "./BlockCard";
 import { ReviewCard } from "./ReviewCard";
 import { TaskPane } from "./TaskPane";
@@ -510,7 +510,7 @@ describe("TaskPane", () => {
       kind: "step",
       number: 2,
       op: { kind: "remove", id: "b2" },
-      before: { text: "Second", place: { kind: "after", id: "a1" } },
+      before: { text: "Second", place: { kind: "after", id: "a1" }, done: false },
     });
   });
 
@@ -533,7 +533,7 @@ describe("TaskPane", () => {
   it("applies a state chosen in the status pop-up", async () => {
     const user = userEvent.setup();
     open(detail({ ...row({ number: 2, status: "started", assignee: "claude" }) }));
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     render(<TaskPane />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "Open");
     expect(api.setStatus).toHaveBeenLastCalledWith(2, { kind: "open" });
@@ -543,7 +543,7 @@ describe("TaskPane", () => {
     const user = userEvent.setup();
     const choose = listenToMenus();
     open(detail({ ...row({ number: 2, status: "ready", assignee: "claude" }) }));
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     render(<TaskPane />);
     await user.click(screen.getByRole("button", { name: "Actions" }));
     expect(vi.mocked(showPullDown).mock.calls[0][0]).toEqual([
@@ -578,7 +578,9 @@ describe("TaskPane", () => {
   it("offers a relaunch after an agent-gone refusal", async () => {
     const user = userEvent.setup();
     open(detail({ ...row({ number: 2, status: "ready", assignee: "claude" }) }));
-    vi.mocked(api.setStatus).mockRejectedValueOnce({ kind: "refused", code: "agent-gone", message: "agent is gone" });
+    vi.mocked(api.setStatus)
+      .mockRejectedValueOnce({ kind: "refused", code: "agent-gone", message: "agent is gone" })
+      .mockResolvedValue(outcome({ launched: true }));
     render(<TaskPane />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "started");
     await user.click(await screen.findByRole("button", { name: "Relaunch" }));
@@ -704,7 +706,7 @@ describe("replies and undo", () => {
     open(detail({ ...row({ number: 3, status: "blocked" }), block: blockOn("you") }));
     useDeck.setState({ undo: [earlier] });
     vi.mocked(api.reply).mockResolvedValue();
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     render(<TaskPane />);
     await user.type(screen.getByRole("textbox", { name: "Reply" }), "Go ahead");
     await user.click(screen.getByRole("button", { name: "Answer" }));
@@ -719,7 +721,7 @@ describe("replies and undo", () => {
     open(detail({ ...row({ number: 3, status: "review" }), review: reviewOn("you") }));
     useDeck.setState({ undo: [earlier] });
     vi.mocked(api.reply).mockResolvedValue();
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     render(<TaskPane />);
     await user.type(screen.getByRole("textbox", { name: "Feedback" }), "Fix the copy");
     await user.click(screen.getByRole("button", { name: "Send Back" }));
@@ -727,6 +729,94 @@ describe("replies and undo", () => {
     await useDeck.getState().undoLast();
     expect(api.editTask).not.toHaveBeenCalled();
     expect(useDeck.getState().error).toBe("Can't undo Send back");
+  });
+});
+
+describe("sending work back to an agent", () => {
+  const agent = { assignee: "claude", assignee_kind: "agent" };
+  const failed = { ...reviewOn("you"), checks: [{ text: "Builds", state: "failed" as const }] };
+  const START = { kind: "start", dispatch: true, again: false, force: false };
+
+  it("sends a review back with only a failed check", async () => {
+    const user = userEvent.setup();
+    open(detail({ ...row({ number: 3, status: "review", ...agent }), review: failed, dispatch: {} }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    render(<TaskPane />);
+    await user.click(screen.getByRole("button", { name: "Send Back" }));
+    expect(api.setStatus).toHaveBeenCalledWith(3, START);
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it("needs text while no check failed", () => {
+    open(detail({ ...row({ number: 3, status: "review", ...agent }), review: reviewOn("you") }));
+    render(<TaskPane />);
+    expect(screen.getByRole("button", { name: "Send Back" })).toBeDisabled();
+  });
+
+  it("offers a relaunch when the agent is gone, without a second reply", async () => {
+    const user = userEvent.setup();
+    open(detail({ ...row({ number: 3, status: "blocked", ...agent }), block: blockOn("you"), dispatch: {} }));
+    vi.mocked(api.reply).mockResolvedValue();
+    vi.mocked(api.setStatus)
+      .mockRejectedValueOnce({ kind: "refused", code: "agent-gone", message: "@claude is no longer running" })
+      .mockResolvedValue(outcome({ launched: true }));
+    render(<TaskPane />);
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "Go ahead");
+    await user.click(screen.getByRole("button", { name: "Answer" }));
+    await user.click(await screen.findByRole("button", { name: "Relaunch" }));
+    expect(api.setStatus).toHaveBeenLastCalledWith(3, { ...START, again: true });
+    expect(api.reply).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Relaunch" })).not.toBeInTheDocument());
+  });
+
+  it("shows what tsk did not deliver", async () => {
+    const user = userEvent.setup();
+    open(detail({ ...row({ number: 3, status: "review", ...agent }), review: failed, dispatch: {} }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ note: "could not reach @claude; feedback kept on the task" }));
+    render(<TaskPane />);
+    await user.click(screen.getByRole("button", { name: "Send Back" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Could not reach @claude; feedback kept on the task.");
+  });
+});
+
+describe("emptied card fields", () => {
+  it("clears the block's old values and leaves fields that were empty alone", async () => {
+    const user = userEvent.setup();
+    const block = { ...blockOn("you"), why: "Old reason", options: ["a", "b"] };
+    open(detail({ ...row({ number: 3, status: "blocked" }), block }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    render(<BlockCard task={useDeck.getState().detail!} onClose={() => {}} />);
+    await user.clear(screen.getByRole("textbox", { name: "Why" }));
+    await user.clear(screen.getByRole("textbox", { name: "Options, one per line" }));
+    await user.click(screen.getByRole("button", { name: "Block" }));
+    expect(api.setStatus).toHaveBeenCalledWith(3, { kind: "blocked", why: "", needs: null, options: [""], on: null });
+  });
+
+  it("clears the review's old values", async () => {
+    const user = userEvent.setup();
+    const review = { ...reviewOn("you"), checks: [{ text: "Builds", state: "open" as const }] };
+    open(detail({ ...row({ number: 3, status: "review" }), review }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    render(<ReviewCard task={useDeck.getState().detail!} onClose={() => {}} />);
+    await user.clear(screen.getByRole("textbox", { name: "Done" }));
+    await user.clear(screen.getByRole("textbox", { name: "Checks, one per line" }));
+    await user.click(screen.getByRole("button", { name: "Request Review" }));
+    expect(api.setStatus).toHaveBeenCalledWith(3, { kind: "review", done: "", checks: [""], next: null, on: null });
+  });
+});
+
+describe("removing a dependency", () => {
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])("on a task whose done state is %s records %i undo entries", async (done, entries) => {
+    const user = userEvent.setup();
+    open(detail({ ...row({ number: 2 }), after: [{ task: 7, done }] }));
+    vi.mocked(api.editTask).mockResolvedValue();
+    render(<TaskPane />);
+    await user.click(screen.getByRole("button", { name: "Remove T7" }));
+    await vi.waitFor(() => expect(useDeck.getState().irreversible === null).toBe(!done));
+    await vi.waitFor(() => expect(useDeck.getState().undo).toHaveLength(entries));
   });
 });
 
@@ -822,11 +912,7 @@ describe("steps from the keyboard", () => {
 
 describe("project field", () => {
   it("shows the name given to the task's project", () => {
-    const task = detail({ number: 4, project: "/home/test/a/wordpress/wp-content" });
-    open(task);
-    useDeck.setState({
-      settings: { ...useDeck.getState().settings, projectNames: { "/home/test/a/wordpress/wp-content": "Alpha" } },
-    });
+    open(detail({ number: 4, project: "/home/test/a/wordpress/wp-content", project_title: "Alpha" }));
     render(<TaskPane />);
     expect(screen.getByText("Project").nextElementSibling).toHaveTextContent("Alpha");
   });

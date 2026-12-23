@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, Step, StepOp, TaskDetail } from "../api/types";
 import type { FlowResult } from "../board/flows";
-import { answerBlock, retryStatus, sendBack } from "../board/flows";
+import { answerBlock, canSendBack, retryStatus, sendBack } from "../board/flows";
 import { projectLabelsOf } from "../board/sidebar";
 import type { Change } from "../board/undo";
 import { inputToOn, onToInput } from "../board/waits";
@@ -10,7 +10,7 @@ import type { Keymap } from "../keys/keymap";
 import { isTextTarget, resolveKeymap } from "../keys/keymap";
 import type { Handler, Handlers } from "../keys/useKeymap";
 import { useKeymap } from "../keys/useKeymap";
-import { useDeck } from "../state/store";
+import { noticeOf, useDeck } from "../state/store";
 import { useProjectNames } from "../state/projectNames";
 import { dateOf, formatWhen } from "../when";
 import { BlockCard } from "./BlockCard";
@@ -257,7 +257,7 @@ function Steps(props: { task: TaskDetail; keymap: Keymap }) {
               className="icon-button step-remove"
               aria-label={`Remove step ${step.text}`}
               onClick={() =>
-                void send({ kind: "remove", id: step.short_id }, { text: step.text, place: stepPlace(steps, i) }, "Remove Step")
+                void send({ kind: "remove", id: step.short_id }, { text: step.text, place: stepPlace(steps, i), done: step.done }, "Remove Step")
               }
             >
               <SymbolIcon name="xmark" />
@@ -358,10 +358,12 @@ function RunsAfter(props: { task: TaskDetail }) {
   const current = task.after.map((a) => a.task);
   const choices = allRows.filter((r) => r.number !== task.number && !current.includes(r.number));
 
+  /** Writes the list. tsk refuses to add a done task to it, so removing one can't be undone. */
   function write(after: number[], label: string) {
+    const removesDone = task.after.some((a) => a.done && !after.includes(a.task));
     void run(
       { kind: "edit", number: task.number, input: { after } },
-      { kind: "edit", number: task.number, before: { after: current }, after: { after } },
+      { kind: "edit", number: task.number, before: removesDone ? null : { after: current }, after: { after } },
       label,
     );
   }
@@ -426,6 +428,7 @@ export function TaskPane() {
   const refusal = useDeck((s) => s.refusal);
   // A failure of a change to this task shows here, beside the task it belongs to.
   const taskError = useDeck((s) => (s.errorTask !== null && s.errorTask === s.openTask ? s.error : null));
+  const notice = useDeck((s) => (s.notice !== null && s.notice.task === s.openTask ? s.notice : null));
   const run = useDeck((s) => s.run);
   const keymap = useMemo(() => resolveKeymap(settings.keymap), [settings.keymap]);
   const allRows = useDeck((s) => s.allRows);
@@ -445,7 +448,7 @@ export function TaskPane() {
   const [editingWaits, setEditingWaits] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [flowError, setFlowError] = useState<{ replied: boolean; message: string } | null>(null);
+  const [flowError, setFlowError] = useState<{ replied: boolean; agentGone: boolean; message: string } | null>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const assigneeRef = useRef<HTMLInputElement>(null);
   const paneRef = useRef<HTMLElement>(null);
@@ -493,20 +496,22 @@ export function TaskPane() {
 
   function change(cmd: StatusChange, label: string) {
     if (!inTask) return;
-    const dispatched = cmd.kind === "start" && cmd.dispatch && task.assignee !== null;
     void run(
       { kind: "status", number: task.number, change: cmd },
-      { kind: "status", number: task.number, from: task.status, to: statusAfter(cmd), dispatched },
+      { kind: "status", number: task.number, from: task.status, to: statusAfter(cmd) },
       label,
     );
   }
 
-  function finish(result: FlowResult, clearDraft: boolean) {
+  function finish(number: number, result: FlowResult, clearDraft: boolean) {
     if (result.ok) {
       setFlowError(null);
       setDraft("");
+      useDeck.setState({ notice: noticeOf([{ number, note: result.note }]) });
     } else {
-      setFlowError({ replied: result.replied, message: errorMessage(result.error) });
+      const { replied, error } = result;
+      const agentGone = error.kind === "refused" && error.code === "agent-gone";
+      setFlowError({ replied, agentGone, message: errorMessage(error) });
       if (result.replied || clearDraft) setDraft("");
     }
     return useDeck.getState().refresh();
@@ -515,23 +520,27 @@ export function TaskPane() {
   /** Answers the block or sends the review back. A reply cannot be taken back, so undo reports it. */
   async function submit() {
     const text = draft.trim();
-    if (!canReply || text === "" || busy) return;
+    if (!canReply || !canSendBack(task, text) || busy) return;
     const answering = task.status === "blocked";
     setBusy(true);
+    useDeck.setState({ notice: null });
     try {
       const result = answering ? await answerBlock(api, task, text) : await sendBack(api, task, text);
       if (result.ok || result.replied) useDeck.setState({ irreversible: answering ? "Answer" : "Send back" });
-      await finish(result, false);
+      await finish(task.number, result, false);
     } finally {
       setBusy(false);
     }
   }
 
-  async function retry() {
+  /** Repeats the status change; `relaunch` starts a new agent for one that is gone. */
+  async function retry(relaunch: boolean) {
     if (!inTask) return;
     setBusy(true);
     try {
-      await finish(await retryStatus(api, task), true);
+      const result = await retryStatus(api, task, relaunch);
+      if (result.ok) useDeck.setState({ irreversible: task.status === "blocked" ? "Answer" : "Send back" });
+      await finish(task.number, result, true);
     } finally {
       setBusy(false);
     }
@@ -809,11 +818,22 @@ export function TaskPane() {
       {flowError && (
         <p role="alert" className="flow-error">
           {flowError.message}
-          {flowError.replied && (
-            <button type="button" disabled={busy} onClick={() => void retry()}>
-              Retry Status Change
+          {flowError.agentGone ? (
+            <button type="button" disabled={busy} onClick={() => void retry(true)}>
+              Relaunch
             </button>
+          ) : (
+            flowError.replied && (
+              <button type="button" disabled={busy} onClick={() => void retry(false)}>
+                Retry Status Change
+              </button>
+            )
           )}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="pane-notice">
+          {notice.text}.
         </p>
       )}
 

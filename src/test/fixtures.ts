@@ -1,4 +1,4 @@
-import type { Block, Review, TaskDetail, TaskRow } from "../api/types";
+import type { Block, Review, StatusOutcome, TaskDetail, TaskRow } from "../api/types";
 
 export function row(partial: Partial<TaskRow> = {}): TaskRow {
   return {
@@ -25,6 +25,11 @@ export function detail(partial: Partial<TaskDetail> = {}): TaskDetail {
     activity: [],
     ...partial,
   };
+}
+
+/** What a status change reports; by default nothing was launched, noted or released. */
+export function outcome(partial: Partial<StatusOutcome> = {}): StatusOutcome {
+  return { launched: false, note: null, released: [], ...partial };
 }
 
 export function blockOn(on: string): Block {

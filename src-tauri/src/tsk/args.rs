@@ -306,14 +306,8 @@ pub fn steps_args(number: u64, op: &StepOp) -> Vec<String> {
     args
 }
 
-pub fn reply_args(number: u64, text: &str, send: bool) -> Vec<String> {
-    let mut args = vec!["reply".to_string(), task(number)];
-    if send {
-        args.push("--send".into());
-    }
-    args.push("--".into());
-    args.push(text.to_string());
-    args
+pub fn reply_args(number: u64, text: &str) -> Vec<String> {
+    vec!["reply".into(), task(number), "--".into(), text.to_string()]
 }
 
 /// A state `tsk checks set` accepts.
@@ -354,6 +348,11 @@ pub fn project_title_args(path: &str, title: Option<&str>) -> Vec<String> {
         None => args.push("--clear".into()),
     }
     args
+}
+
+/// Brings the archived project at `path` back to the working views.
+pub fn project_unarchive_args(path: &str) -> Vec<String> {
+    vec!["project".into(), "unarchive".into(), path.to_string()]
 }
 
 fn task(number: u64) -> String {
@@ -575,10 +574,7 @@ mod tests {
             ),
             s(&["steps", "T3", "add", "--first", "--", "--force"])
         );
-        assert_eq!(
-            reply_args(3, "-1", true),
-            s(&["reply", "T3", "--send", "--", "-1"])
-        );
+        assert_eq!(reply_args(3, "-1"), s(&["reply", "T3", "--", "-1"]));
     }
 
     #[test]
@@ -771,6 +767,28 @@ mod tests {
     fn archive_and_restore() {
         assert_eq!(archive_args(7, true), s(&["archive", "T7"]));
         assert_eq!(archive_args(7, false), s(&["unarchive", "T7"]));
+    }
+
+    #[test]
+    fn project_unarchive() {
+        assert_eq!(
+            project_unarchive_args("/home/test/a"),
+            s(&["project", "unarchive", "/home/test/a"])
+        );
+    }
+
+    #[test]
+    fn emptied_card_fields_are_cleared() {
+        let c = StatusChange::Blocked {
+            why: Some(String::new()),
+            needs: Some(String::new()),
+            options: vec![String::new()],
+            on: None,
+        };
+        assert_eq!(
+            status_args(5, &c),
+            s(&["status", "T5", "blocked", "--why=", "--needs=", "--option="])
+        );
     }
 
     #[test]

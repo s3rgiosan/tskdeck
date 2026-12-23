@@ -39,9 +39,14 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("set_status", { number: 3, change });
   });
 
-  it("invokes reply with text and send", async () => {
-    await api.reply(3, "hello", true);
-    expect(invoke).toHaveBeenCalledWith("reply", { number: 3, text: "hello", send: true });
+  it("invokes reply with the text", async () => {
+    await api.reply(3, "hello");
+    expect(invoke).toHaveBeenCalledWith("reply", { number: 3, text: "hello" });
+  });
+
+  it("invokes unarchive_project with the path", async () => {
+    await api.unarchiveProject("/home/test/a");
+    expect(invoke).toHaveBeenCalledWith("unarchive_project", { path: "/home/test/a" });
   });
 
   it("invokes set_check with the check position and state", async () => {

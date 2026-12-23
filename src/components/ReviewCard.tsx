@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TaskDetail } from "../api/types";
 import { useDeck } from "../state/store";
 import { closeOnEscape, WaitsOn } from "./BlockCard";
-import { lines } from "./lines";
+import { fieldValue, listValue } from "./lines";
 
 /** Form that sends a task to review. Reviews wait on a person or an agent, never a task. */
 export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
@@ -20,18 +20,16 @@ export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
 
   /** Writes the review request and closes the card once the write succeeded. */
   async function submit() {
-    const trimmedDone = done.trim();
-    const trimmedNext = next.trim();
     const change = {
       kind: "review" as const,
-      done: trimmedDone === "" ? null : trimmedDone,
-      checks: lines(checks),
-      next: trimmedNext === "" ? null : trimmedNext,
+      done: fieldValue(done, task.review?.done),
+      checks: listValue(checks, task.review?.checks.map((c) => c.text)),
+      next: fieldValue(next, task.review?.next),
       on,
     };
     const written = await run(
       { kind: "status", number: task.number, change },
-      { kind: "status", number: task.number, from: task.status, to: "review", dispatched: false },
+      { kind: "status", number: task.number, from: task.status, to: "review" },
       "Request Review",
     );
     if (written) props.onClose();

@@ -1359,7 +1359,16 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   background: color-mix(in srgb, var(--red) 25%, transparent);
 }
 
+/* What a change to the open task left undone. */
+.pane-notice {
+  color: var(--secondary-label);
+  margin: 0;
+}
+
 /* Error text keeps the label colour; the red bar marks it as an error. */
+.flow-error button {
+  margin-left: 8px;
+}
 .flow-error,
 .keymap-editor [role="alert"] {
   border-left: 3px solid var(--red);
@@ -1420,6 +1429,16 @@ kbd {
   position: absolute;
   right: 0;
   z-index: 1;
+}
+/* What a change left undone, over the foot of the board, with a button to dismiss it. */
+.markbar.notice {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+.markbar.notice .icon-button {
+  color: var(--label);
 }
 
 .drawer {

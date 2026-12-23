@@ -4,6 +4,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 /** Lines of text shown before the rest collapses behind Show More. */
 export const CLAMP_LINES = 6;
 
+/** Pixels that padding can reach past the last line; less than the height of a line. */
+const OVERHANG = 8;
+
 /**
  * Shows its content at most six lines tall. When the content is taller, a Show More link button
  * below it expands it and reads Show Less. With `disabled`, the content shows in full.
@@ -18,7 +21,7 @@ export function Clamp(props: { children: ReactNode; className?: string; disabled
   useLayoutEffect(() => {
     const el = body.current;
     if (!el || expanded || disabled) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + OVERHANG);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
