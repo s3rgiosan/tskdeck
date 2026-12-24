@@ -6,7 +6,8 @@ export type FlowResult = { ok: true; note: string | null } | { ok: false; replie
 
 /** Launches the task's agent, or sends a running agent the new replies and the failed checks. */
 const START: StatusChange = { kind: "start", dispatch: true, again: false, force: false };
-const RELAUNCH: StatusChange = { kind: "start", dispatch: true, again: true, force: false };
+export const RELAUNCH: StatusChange = { kind: "start", dispatch: true, again: true, force: false };
+export const WITHOUT_AGENT: StatusChange = { kind: "start", dispatch: false, again: false, force: false };
 
 function asError(e: unknown): TskError {
   if (typeof e === "object" && e !== null && "kind" in e) return e as TskError;
@@ -56,11 +57,17 @@ export function sendBack(api: Api, task: TaskDetail, feedback: string): Promise<
   return replyThen(api, task, feedback, START);
 }
 
-/**
- * Repeats only the status call after a flow could not change the status. `relaunch` starts a new
- * agent for a task whose agent is gone.
- */
-export function retryStatus(api: Api, task: TaskDetail, relaunch = false): Promise<FlowResult> {
-  if (relaunch) return changeStatus(api, task, RELAUNCH, true);
-  return changeStatus(api, task, task.status === "review" ? START : afterAnswer(task), true);
+/** How a second try starts the task: as before, with a new agent, or without an agent. */
+export type Retry = "again" | "relaunch" | "withoutAgent";
+
+/** Repeats only the status call after a flow could not change the status. */
+export function retryStatus(api: Api, task: TaskDetail, how: Retry): Promise<FlowResult> {
+  switch (how) {
+    case "relaunch":
+      return changeStatus(api, task, RELAUNCH, true);
+    case "withoutAgent":
+      return changeStatus(api, task, WITHOUT_AGENT, true);
+    default:
+      return changeStatus(api, task, task.status === "review" ? START : afterAnswer(task), true);
+  }
 }

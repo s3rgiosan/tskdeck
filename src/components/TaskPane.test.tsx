@@ -753,6 +753,24 @@ describe("sending work back to an agent", () => {
     expect(screen.getByRole("button", { name: "Send Back" })).toBeDisabled();
   });
 
+  it("starts without an agent when a relaunch finds no host", async () => {
+    const user = userEvent.setup();
+    open(detail({ ...row({ number: 3, status: "blocked", ...agent }), block: blockOn("you"), dispatch: {} }));
+    vi.mocked(api.reply).mockResolvedValue();
+    vi.mocked(api.setStatus)
+      .mockRejectedValueOnce({ kind: "refused", code: "agent-gone", message: "@claude is no longer running" })
+      .mockRejectedValueOnce({ kind: "refused", code: "no-host", message: "dispatch works inside Herdr or Rex" })
+      .mockResolvedValue(outcome());
+    render(<TaskPane />);
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "Go ahead");
+    await user.click(screen.getByRole("button", { name: "Answer" }));
+    await user.click(await screen.findByRole("button", { name: "Relaunch" }));
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Relaunch" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Start Without Agent" }));
+    expect(api.setStatus).toHaveBeenLastCalledWith(3, { ...START, dispatch: false });
+    expect(api.reply).toHaveBeenCalledTimes(1);
+  });
+
   it("takes the relaunch offer away once the task has another status", async () => {
     const task = detail({ ...row({ number: 3, status: "review", ...agent }), review: failed, dispatch: {} });
     open(task);

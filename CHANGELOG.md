@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When tsk starts a task but launches no agent, or can't deliver an answer or feedback to the agent, tskdeck shows the reason in the open task, or at the foot of the board.
 - When Mark Done releases another task but tsk can't start that task or launch its agent, tskdeck shows the reason.
-- When the agent of an answered or sent-back task is gone, the task pane offers Relaunch.
+- When the agent of an answered or sent-back task is gone, the task pane offers Relaunch and Start Without Agent. Outside Herdr and Rex, where no agent can launch, it offers Start Without Agent only.
 - Archived tasks whose project is archived have a Restore Project button in the Done drawer. Before, Restore did nothing for them.
 
 ### Changed

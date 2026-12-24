@@ -22,7 +22,7 @@ describe("answerBlock", () => {
     const r = await answerBlock(api, detail({ ...row({ number: 4, status: "blocked", assignee: null }) }), "use postgres");
     expect(r).toEqual({ ok: false, replied: true, error: { kind: "store", message: "x" } });
     expect(api.reply).toHaveBeenCalledTimes(1);
-    await retryStatus(api, detail({ number: 4, assignee: null }));
+    await retryStatus(api, detail({ number: 4, assignee: null }), "again");
     expect(api.reply).toHaveBeenCalledTimes(1);
   });
 
@@ -98,7 +98,7 @@ describe("sendBack", () => {
 describe("retryStatus", () => {
   it("relaunches the agent when asked", async () => {
     const api = fakeApi();
-    await retryStatus(api, detail({ number: 5, status: "review", ...forAgent, dispatch: {} }), true);
+    await retryStatus(api, detail({ number: 5, status: "review", ...forAgent, dispatch: {} }), "relaunch");
     expect(api.setStatus).toHaveBeenCalledWith(5, { ...START, again: true });
   });
 });
