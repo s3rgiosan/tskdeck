@@ -488,6 +488,9 @@ export function TaskPane() {
   // A dialog opened from the task hands the keyboard back here when it closes.
   // The pane keeps its scroll position, so the task's title stays in view.
   const shownNumber = inTask ? task.number : null;
+  // A failed answer or send-back is over once the task has another status, and so is the offer to repeat it.
+  const shownStatus = inTask ? task.status : null;
+  useEffect(() => setFlowError(null), [shownStatus]);
   useEffect(() => {
     const pane = paneRef.current;
     if (modalOpen || focus !== "task" || shownNumber === null || !pane || pane.contains(document.activeElement)) return;

@@ -753,6 +753,17 @@ describe("sending work back to an agent", () => {
     expect(screen.getByRole("button", { name: "Send Back" })).toBeDisabled();
   });
 
+  it("takes the relaunch offer away once the task has another status", async () => {
+    const task = detail({ ...row({ number: 3, status: "review", ...agent }), review: failed, dispatch: {} });
+    open(task);
+    vi.mocked(api.setStatus).mockRejectedValueOnce({ kind: "refused", code: "agent-gone", message: "agent is gone" });
+    render(<TaskPane />);
+    await userEvent.click(screen.getByRole("button", { name: "Send Back" }));
+    await screen.findByRole("button", { name: "Relaunch" });
+    act(() => useDeck.setState({ detail: { ...task, status: "done" } }));
+    expect(screen.queryByRole("button", { name: "Relaunch" })).not.toBeInTheDocument();
+  });
+
   it("offers a relaunch when the agent is gone, without a second reply", async () => {
     const user = userEvent.setup();
     open(detail({ ...row({ number: 3, status: "blocked", ...agent }), block: blockOn("you"), dispatch: {} }));
