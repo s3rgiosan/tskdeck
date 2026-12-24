@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, Step, StepOp, TaskDetail } from "../api/types";
-import type { FlowResult } from "../board/flows";
-import { answerBlock, canSendBack, retryStatus, sendBack } from "../board/flows";
+import type { FlowResult, Retry } from "../board/flows";
+import { answerBlock, canSendBack, RELAUNCH, retryStatus, sendBack, WITHOUT_AGENT } from "../board/flows";
 import { projectLabelsOf } from "../board/sidebar";
 import type { Change } from "../board/undo";
 import { inputToOn, onToInput } from "../board/waits";
@@ -418,6 +418,28 @@ function Activity(props: { task: TaskDetail }) {
 
 type Card = "block" | "review" | null;
 
+/** Whether tsk refused a start because of the task's agent: it is gone, or no host can launch one here. */
+function isAgentRefusal(code: string | null): boolean {
+  return code === "agent-gone" || code === "no-host";
+}
+
+/** The ways on after an agent refusal. Without a host a relaunch fails too, so it isn't offered. */
+function AgentChoices(props: { code: string | null; disabled?: boolean; onRelaunch: () => void; onStart: () => void }) {
+  const { code, disabled, onRelaunch, onStart } = props;
+  return (
+    <>
+      {code === "agent-gone" && (
+        <button type="button" disabled={disabled} onClick={onRelaunch}>
+          Relaunch
+        </button>
+      )}
+      <button type="button" disabled={disabled} onClick={onStart}>
+        Start Without Agent
+      </button>
+    </>
+  );
+}
+
 /** The open task: editable fields, steps, block and review thread, activity. */
 export function TaskPane() {
   const openTask = useDeck((s) => s.openTask);
@@ -446,7 +468,7 @@ export function TaskPane() {
   const [editingWaits, setEditingWaits] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [flowError, setFlowError] = useState<{ replied: boolean; agentGone: boolean; message: string } | null>(null);
+  const [flowError, setFlowError] = useState<{ replied: boolean; code: string | null; message: string } | null>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const assigneeRef = useRef<HTMLInputElement>(null);
   const paneRef = useRef<HTMLElement>(null);
@@ -512,8 +534,7 @@ export function TaskPane() {
       useDeck.setState({ notice: noticeOf([{ number, note: result.note }]) });
     } else {
       const { replied, error } = result;
-      const agentGone = error.kind === "refused" && error.code === "agent-gone";
-      setFlowError({ replied, agentGone, message: errorMessage(error) });
+      setFlowError({ replied, code: error.kind === "refused" ? error.code : null, message: errorMessage(error) });
       if (result.replied || clearDraft) setDraft("");
     }
     return useDeck.getState().refresh();
@@ -535,12 +556,11 @@ export function TaskPane() {
     }
   }
 
-  /** Repeats the status change; `relaunch` starts a new agent for one that is gone. */
-  async function retry(relaunch: boolean) {
+  async function retry(how: Retry) {
     if (!inTask) return;
     setBusy(true);
     try {
-      const result = await retryStatus(api, task, relaunch);
+      const result = await retryStatus(api, task, how);
       if (result.ok) useDeck.setState({ irreversible: task.status === "blocked" ? "Answer" : "Send back" });
       await finish(task.number, result, true);
     } finally {
@@ -676,10 +696,13 @@ export function TaskPane() {
     const original = refusal.cmd.change;
     switch (refusal.code) {
       case "agent-gone":
+      case "no-host":
         return (
-          <button type="button" onClick={() => change({ kind: "start", dispatch: true, again: true, force: false }, "Relaunch")}>
-            Relaunch
-          </button>
+          <AgentChoices
+            code={refusal.code}
+            onRelaunch={() => change(RELAUNCH, "Relaunch")}
+            onStart={() => change(WITHOUT_AGENT, "Start")}
+          />
         );
       case "after-not-done":
         return original.kind === "start" ? (
@@ -806,13 +829,16 @@ export function TaskPane() {
       {flowError && (
         <p role="alert" className="flow-error">
           {flowError.message}
-          {flowError.agentGone ? (
-            <button type="button" disabled={busy} onClick={() => void retry(true)}>
-              Relaunch
-            </button>
+          {isAgentRefusal(flowError.code) ? (
+            <AgentChoices
+              code={flowError.code}
+              disabled={busy}
+              onRelaunch={() => void retry("relaunch")}
+              onStart={() => void retry("withoutAgent")}
+            />
           ) : (
             flowError.replied && (
-              <button type="button" disabled={busy} onClick={() => void retry(false)}>
+              <button type="button" disabled={busy} onClick={() => void retry("again")}>
                 Retry Status Change
               </button>
             )
