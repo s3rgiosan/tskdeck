@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 
 - When tsk starts a task but launches no agent, or can't deliver an answer or feedback to the agent, tskdeck shows the reason in the open task, or at the foot of the board.
@@ -123,7 +125,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A content security policy for the app's windows, and an absolute path required for the `tsk` binary in Settings.
 
-[Unreleased]: https://github.com/s3rgiosan/tskdeck/compare/1.3.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/tskdeck/compare/1.4.0...HEAD
+[1.4.0]: https://github.com/s3rgiosan/tskdeck/compare/1.3.0...1.4.0
 [1.3.0]: https://github.com/s3rgiosan/tskdeck/compare/1.2.3...1.3.0
 [1.2.3]: https://github.com/s3rgiosan/tskdeck/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/s3rgiosan/tskdeck/compare/1.2.1...1.2.2
