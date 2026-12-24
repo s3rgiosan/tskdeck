@@ -136,19 +136,55 @@ pub fn add_artifact(
         .map(drop)
 }
 
-/// Removes the artifact with this `target`. `tsk` removes by position, so the position comes from a
-/// fresh read of the task.
-pub fn remove_artifact(tsk: &Tsk, number: u64, target: &str) -> Result<(), TskError> {
+/// The targets of the artifacts on the task, in the order of their positions.
+fn artifact_targets(tsk: &Tsk, number: u64) -> Result<Vec<String>, TskError> {
     let details: Vec<TaskDetail> = tsk.json(&args::task_args(number))?;
-    let position = details
-        .first()
-        .and_then(|d| d.artifacts.iter().position(|a| a.target == target))
-        .ok_or_else(|| TskError::Refused {
-            code: "unknown-artifact".into(),
-            message: format!("T{number} no longer has this artifact"),
-        })?;
-    tsk.run(&args::artifact_remove_args(number, position + 1))
-        .map(drop)
+    let artifacts = details.into_iter().next().map(|d| d.artifacts);
+    Ok(artifacts
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| a.target)
+        .collect())
+}
+
+fn unknown_artifact(number: u64) -> TskError {
+    TskError::Refused {
+        code: "unknown-artifact".into(),
+        message: format!("T{number} no longer has this artifact"),
+    }
+}
+
+/// Fails when the task has no artifact with this `target`.
+pub fn require_artifact(tsk: &Tsk, number: u64, target: &str) -> Result<(), TskError> {
+    if artifact_targets(tsk, number)?.iter().any(|t| t == target) {
+        Ok(())
+    } else {
+        Err(unknown_artifact(number))
+    }
+}
+
+/// Removes the artifact with this `target`. `tsk` removes by position, so the position comes from a
+/// fresh read of the task. Another process can move the positions between the read and the removal;
+/// the text `tsk` prints then names another artifact, and the failure says which one is gone.
+pub fn remove_artifact(tsk: &Tsk, number: u64, target: &str) -> Result<(), TskError> {
+    let position = artifact_targets(tsk, number)?
+        .iter()
+        .position(|t| t == target)
+        .ok_or_else(|| unknown_artifact(number))?;
+    let stdout = tsk.run(&args::artifact_remove_args(number, position + 1))?;
+    let removed = stdout.trim_end();
+    if removed.ends_with(&format!(" {target}")) || require_artifact(tsk, number, target).is_err() {
+        return Ok(());
+    }
+    let prefix = format!("removed {} ", position + 1);
+    let other = removed.strip_prefix(&prefix).unwrap_or(removed);
+    Err(TskError::Refused {
+        code: "artifacts-moved".into(),
+        message: format!(
+            "The artifacts of T{number} changed at the same time, and tsk removed another one: \
+             {other}. Add it again if you need it."
+        ),
+    })
 }
 
 /// Whether `tsk` refused the cleanup because the task has no worktree to remove.

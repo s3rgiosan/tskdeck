@@ -1073,14 +1073,14 @@ describe("artifacts", () => {
     render(<TaskPane />);
     await userEvent.click(screen.getByRole("button", { name: "Pull request" }));
     expect(askToOpen).not.toHaveBeenCalled();
-    expect(api.openArtifact).toHaveBeenLastCalledWith("https://example.test/1");
+    expect(api.openArtifact).toHaveBeenLastCalledWith(3, "https://example.test/1");
     vi.mocked(askToOpen).mockResolvedValueOnce(false);
     await userEvent.click(screen.getByRole("button", { name: "/home/test/run.sh" }));
     expect(vi.mocked(askToOpen).mock.calls[0][1]).toContain("claude attached /home/test/run.sh");
     expect(api.openArtifact).toHaveBeenCalledTimes(1);
     vi.mocked(askToOpen).mockResolvedValueOnce(true);
     await userEvent.click(screen.getByRole("button", { name: "/home/test/run.sh" }));
-    expect(api.openArtifact).toHaveBeenLastCalledWith("/home/test/run.sh");
+    expect(api.openArtifact).toHaveBeenLastCalledWith(3, "/home/test/run.sh");
   });
 
   it("adds one with a label and removes one", async () => {

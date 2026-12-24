@@ -32,7 +32,7 @@ export function Artifacts(props: { task: TaskDetail }) {
           "Open this file?",
           `${artifact.by} attached ${artifact.target}. A file can run programs on your computer. Open it only if you trust it.`,
         ));
-      if (allowed) await api.openArtifact(artifact.target);
+      if (allowed) await api.openArtifact(task.number, artifact.target);
     } catch (e) {
       useDeck.setState(failure("The artifact couldn't be opened", errorMessage(e as string), task.number));
     }

@@ -14,6 +14,13 @@ pub fn parse(target: &str) -> Result<Target<'_>, String> {
     if lower.starts_with("https://") || lower.starts_with("http://") {
         return Ok(Target::Link(target));
     }
+    // Two leading separators name a computer on the network on Windows, and even a look at such a path
+    // connects to it.
+    if target.starts_with(r"\\") || target.starts_with("//") {
+        return Err(format!(
+            "{target} is on the network. tskdeck opens local files only."
+        ));
+    }
     let path = Path::new(target);
     if !path.is_absolute() {
         return Err(format!("{target} is not a web link or an absolute path."));
@@ -48,7 +55,15 @@ mod tests {
 
     #[test]
     fn other_schemes_and_relative_paths_are_refused() {
-        for target in ["file:///tmp/a", "javascript:alert(1)", "a/b.txt", "-a", ""] {
+        for target in [
+            r"\\host\share\a.exe",
+            "//host/share/a",
+            "file:///tmp/a",
+            "javascript:alert(1)",
+            "a/b.txt",
+            "-a",
+            "",
+        ] {
             assert!(parse(target).is_err(), "{target}");
         }
     }

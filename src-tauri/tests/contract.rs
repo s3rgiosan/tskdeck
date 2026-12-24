@@ -776,6 +776,8 @@ fn contract_sets_and_artifacts() {
         Some("-label")
     );
     assert!(write::add_artifact(&tsk, a, "--help", None).is_err());
+    write::require_artifact(&tsk, a, link).unwrap();
+    assert!(write::require_artifact(&tsk, a, "/etc/hosts").is_err());
     write::remove_artifact(&tsk, a, link).unwrap();
     assert!(write::remove_artifact(&tsk, a, link).is_err());
     let left: Vec<_> = detail(&tsk, a)
@@ -794,4 +796,41 @@ fn contract_sets_and_artifacts() {
     };
     tsk.run(&status_args(a, &block)).unwrap();
     assert_eq!(detail(&tsk, a).artifacts.len(), 2);
+}
+
+/// The script stands in for another process that removes the first artifact between the read of the
+/// positions and the removal.
+#[cfg(unix)]
+#[test]
+#[ignore]
+fn contract_a_removal_that_hits_another_artifact_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    if installed_version(&tsk).unwrap() < (0, 15, 0) {
+        eprintln!("skipped: this tsk has no artifacts");
+        return;
+    }
+    let n = write::capture(&tsk, &capture("first")).unwrap().number;
+    for target in ["/tmp/a", "/tmp/b", "/tmp/c"] {
+        write::add_artifact(&tsk, n, target, None).unwrap();
+    }
+    let script = store.path().join("racing-tsk");
+    let real = tsk.bin.display();
+    let text = format!(
+        "#!/bin/sh\ncase \"$*\" in artifacts*remove*) '{real}' artifacts T{n} remove 1 >/dev/null;; esac\n\
+         exec '{real}' \"$@\"\n"
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let racing = Tsk {
+        bin: script,
+        env: tsk.env.clone(),
+    };
+    let error = write::remove_artifact(&racing, n, "/tmp/b")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("/tmp/c"), "{error}");
+    write::require_artifact(&tsk, n, "/tmp/b").unwrap();
 }

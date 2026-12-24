@@ -215,9 +215,20 @@ pub async fn remove_artifact(
     .await
 }
 
-/// Opens an artifact with its default app: a web link, or a file that exists.
+/// Opens an artifact of the task with its default app: a web link, or a file that exists.
 #[tauri::command]
-pub async fn open_artifact(app: AppHandle, target: String) -> Result<(), String> {
+pub async fn open_artifact(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    number: u64,
+    target: String,
+) -> Result<(), String> {
+    let attached = target.clone();
+    with_tsk(&state, move |tsk| {
+        write::require_artifact(&tsk, number, &attached)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     match artifact::parse(&target)? {
         Target::Link(url) => app.opener().open_url(url, None::<&str>),
         Target::File(path) => app.opener().open_path(path, None::<&str>),

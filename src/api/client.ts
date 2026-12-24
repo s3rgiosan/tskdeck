@@ -57,8 +57,8 @@ export const api = {
   addArtifact: (number: number, target: string, label: string | null) =>
     invoke<void>("add_artifact", { number, target, label }),
   removeArtifact: (number: number, target: string) => invoke<void>("remove_artifact", { number, target }),
-  /** Opens a web link or a file with its default app. Rejects with a plain string, not a TskError. */
-  openArtifact: (target: string) => invoke<void>("open_artifact", { target }),
+  /** Opens an artifact of the task, a web link or a file, with its default app. Rejects with a plain string, not a TskError. */
+  openArtifact: (number: number, target: string) => invoke<void>("open_artifact", { number, target }),
   // Rejects with a plain string, not a TskError.
   getSettings: () => invoke<Settings>("get_settings"),
   // Rejects with a plain string, not a TskError.

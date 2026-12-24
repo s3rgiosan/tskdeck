@@ -22,35 +22,46 @@ pub struct StatusOutcome {
 }
 
 /// Reads the text `tsk status` prints. A line for each task repeats its status and its title;
-/// each other line reports a launch, a delivery or the tasks a completion started.
+/// each other line reports a launch, a delivery or the tasks a completion started. In the text
+/// for a set, a launch or delivery line is about the task on the line before it.
 pub fn parse_status_outcome(stdout: &str) -> StatusOutcome {
     let mut outcome = StatusOutcome::default();
-    if stdout.starts_with("dispatched T") {
-        outcome.launched = true;
-    }
-    for line in stdout.lines().skip(1) {
-        if line.starts_with("status T") {
-            continue;
+    let is_set = stdout.lines().filter(|l| l.starts_with("status T")).count() > 1;
+    let mut task = "";
+    let mut notes: Vec<String> = Vec::new();
+    let about = |task: &str, text: String| {
+        if is_set {
+            format!("{task}: {text}")
+        } else {
+            text
         }
-        if line.starts_with("dispatched T") {
+    };
+    for (i, line) in stdout.lines().enumerate() {
+        if let Some(rest) = line.strip_prefix("status ")
+            && (i == 0 || line.starts_with("status T"))
+        {
+            task = rest.split(' ').next().unwrap_or_default();
+        } else if line.starts_with("dispatched T") {
             outcome.launched = true;
+        } else if i == 0 {
+            continue;
         } else if let Some(reason) = line.strip_prefix("no launch: ") {
-            outcome.note = Some(format!("no agent launched: {reason}"));
+            notes.push(about(task, format!("no agent launched: {reason}")));
         } else if let Some(delivery) = line
             .strip_prefix("started · ")
             .or_else(|| line.strip_prefix("ready · "))
         {
             if !delivery.contains(" sent to @") {
-                outcome.note = Some(delivery.to_string());
+                notes.push(about(task, delivery.to_string()));
             }
         } else {
-            let released = parse_released(line);
             if UNFINISHED_RELEASES.iter().any(|text| line.contains(text)) {
-                outcome.note = Some(line.to_string());
+                notes.push(line.to_string());
             }
-            outcome.released.extend(released);
+            outcome.released.extend(parse_released(line));
         }
     }
+    outcome.note = (!notes.is_empty()).then(|| notes.join(". "));
     outcome
 }
 
@@ -196,5 +207,20 @@ mod tests {
             .map(|r| (r.number, r.launched))
             .collect();
         assert_eq!(launched, [(4, false), (5, true)]);
+    }
+
+    #[test]
+    fn a_set_reports_each_task_that_missed_a_launch_or_a_delivery() {
+        let outcome = parse_status_outcome(
+            "status T1 started a\nstarted · reply not sent: outside Herdr or Rex\n\
+             status T2 started b\nno launch: outside Herdr or Rex\nstatus T3 started c\n",
+        );
+        assert_eq!(
+            outcome.note.as_deref(),
+            Some(
+                "T1: reply not sent: outside Herdr or Rex. \
+                 T2: no agent launched: outside Herdr or Rex"
+            )
+        );
     }
 }

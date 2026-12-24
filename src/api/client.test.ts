@@ -55,8 +55,8 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("add_artifact", { number: 3, target: "/tmp/a", label: null });
     await api.removeArtifact(3, "/tmp/a");
     expect(invoke).toHaveBeenCalledWith("remove_artifact", { number: 3, target: "/tmp/a" });
-    await api.openArtifact("/tmp/a");
-    expect(invoke).toHaveBeenCalledWith("open_artifact", { target: "/tmp/a" });
+    await api.openArtifact(3, "/tmp/a");
+    expect(invoke).toHaveBeenCalledWith("open_artifact", { number: 3, target: "/tmp/a" });
   });
 
   it("invokes set_check with the check position and state", async () => {
