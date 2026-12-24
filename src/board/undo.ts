@@ -1,4 +1,4 @@
-import type { CheckMark, CheckState, EditInput, Place, Status, StatusChange, StatusOutcome, StepOp } from "../api/types";
+import type { Artifact, CheckMark, CheckState, EditInput, Place, Status, StatusChange, StatusOutcome, StepOp } from "../api/types";
 
 export type Command =
   | { kind: "status"; number: number; change: StatusChange }
@@ -7,12 +7,16 @@ export type Command =
   /** `n` counts the open review round's checks from 1. */
   | { kind: "check"; number: number; n: number; mark: CheckMark }
   | { kind: "archive"; number: number; archived: boolean }
-  /** Brings back the archived project at `path`, which task `number` belongs to. */
-  | { kind: "restoreProject"; number: number; path: string };
+  /** Archives the project at `path`, which task `number` belongs to, or brings it back. */
+  | { kind: "project"; number: number; path: string; archived: boolean }
+  | { kind: "undelete"; number: number }
+  | { kind: "artifact"; number: number; op: ArtifactOp };
+
+export type ArtifactOp = { kind: "add"; target: string; label: string | null } | { kind: "remove"; target: string };
 
 export type Change =
-  /** `launched` is true when the change launched the task's agent. */
-  | { kind: "status"; number: number; from: Status; to: Status; launched?: boolean }
+  /** `launched` is true when the change launched the task's agent, `cleaned` when it removed the worktree. */
+  | { kind: "status"; number: number; from: Status; to: Status; launched?: boolean; cleaned?: boolean }
   /** `before` is null when tsk refuses the edit that would restore the earlier values. */
   | { kind: "edit"; number: number; before: EditInput | null; after: EditInput }
   | {
@@ -24,7 +28,10 @@ export type Change =
     }
   | { kind: "check"; number: number; n: number; from: CheckState; to: CheckMark }
   | { kind: "archive"; number: number; archived: boolean }
-  | { kind: "restoreProject"; number: number }
+  | { kind: "project"; number: number; path: string; archived: boolean }
+  | { kind: "undelete"; number: number }
+  /** `before` is the artifact with the same target that the task had, or null. */
+  | { kind: "artifact"; number: number; op: ArtifactOp; before: Artifact | null }
   | { kind: "capture"; number: number }
   | { kind: "reply"; number: number };
 
@@ -82,11 +89,21 @@ export function withOutcome(change: Change, outcome: StatusOutcome): Change[] {
   return [...released, { ...change, launched: outcome.launched }];
 }
 
+/** An added artifact goes, and a removed one comes back. A label that replaced none can't be taken off. */
+function inverseArtifact(change: Extract<Change, { kind: "artifact" }>): Command | null {
+  const { number, op, before } = change;
+  if (op.kind === "add" && before === null) {
+    return { kind: "artifact", number, op: { kind: "remove", target: op.target } };
+  }
+  if (before === null || (op.kind === "add" && before.label === null)) return null;
+  return { kind: "artifact", number, op: { kind: "add", target: before.target, label: before.label } };
+}
+
 /** The command that reverses `change`, or null when it cannot be reversed. */
 export function inverseOf(change: Change): Command | null {
   switch (change.kind) {
     case "status": {
-      if (change.launched) return null;
+      if (change.launched || change.cleaned) return null;
       const back = statusChangeTo(change.from);
       return back ? { kind: "status", number: change.number, change: back } : null;
     }
@@ -99,6 +116,10 @@ export function inverseOf(change: Change): Command | null {
       return change.from === "unknown" ? null : { kind: "check", number: change.number, n: change.n, mark: change.from };
     case "archive":
       return { kind: "archive", number: change.number, archived: !change.archived };
+    case "project":
+      return { kind: "project", number: change.number, path: change.path, archived: !change.archived };
+    case "artifact":
+      return inverseArtifact(change);
     default:
       return null;
   }

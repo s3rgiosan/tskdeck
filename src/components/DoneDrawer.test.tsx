@@ -15,10 +15,9 @@ vi.mock("../api/client", async (importOriginal) => {
 const DONE = [row({ number: 1, title: "Finished one", status: "done" }), row({ number: 2, title: "Finished two", status: "done" })];
 const ARCHIVED = [row({ number: 7, title: "Shelved seven", status: "done" })];
 
-function listing(done: TaskRow[], archived: TaskRow[]) {
-  vi.mocked(api.listScope).mockImplementation((_scope, options) =>
-    Promise.resolve(options.shelf === "archived" ? archived : done),
-  );
+function listing(done: TaskRow[], archived: TaskRow[], deleted: TaskRow[] = []) {
+  const shelves = { live: [], done, archived, deleted };
+  vi.mocked(api.listScope).mockImplementation((_scope, options) => Promise.resolve(shelves[options.shelf]));
 }
 
 beforeEach(() => {
@@ -71,8 +70,8 @@ describe("DoneDrawer", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Restore Project" }));
     expect(run).toHaveBeenCalledWith(
-      { kind: "restoreProject", number: 8, path: "/home/test/a" },
-      { kind: "restoreProject", number: 8 },
+      { kind: "project", number: 8, path: "/home/test/a", archived: false },
+      { kind: "project", number: 8, path: "/home/test/a", archived: false },
       "Restore Project",
     );
   });
@@ -130,5 +129,18 @@ describe("DoneDrawer", () => {
     rows[0].focus();
     await user.keyboard("{ArrowDown}");
     expect(rows[1]).toHaveFocus();
+  });
+
+  it("restores a deleted task, and names no Deleted group without one", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue(true);
+    useDeck.setState({ run });
+    listing([], [], [row({ number: 4, title: "Deleted four" })]);
+    render(<DoneDrawer onClose={() => {}} />);
+    await screen.findByText("Deleted four");
+    listing([], []);
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(run).toHaveBeenCalledWith({ kind: "undelete", number: 4 }, { kind: "undelete", number: 4 }, "Restore");
+    await vi.waitFor(() => expect(screen.queryByText("Deleted")).not.toBeInTheDocument());
   });
 });

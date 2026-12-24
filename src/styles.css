@@ -676,6 +676,7 @@ html.window-inactive :is(.toolbar-title, .toolbar-button, .toolbar-popup select,
 
 /* The board starts below the toolbar; scrolled content passes under it. */
 .board-scroll {
+  container: board / inline-size;
   flex: 1;
   overflow-y: auto;
   padding: calc(var(--toolbar-height) + 4px) 14px 24px;
@@ -764,6 +765,37 @@ html.window-inactive :is(.toolbar-title, .toolbar-button, .toolbar-popup select,
   margin: 10px 0 2px;
 }
 
+/* A group heading is a button with a disclosure triangle that points down while the group is open. */
+.group-fold {
+  align-items: center;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  display: flex;
+  font: inherit;
+  gap: 6px;
+  margin-left: 4px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+
+.group-fold::before,
+.more-options summary::before {
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  height: 5px;
+  margin-top: -3px;
+  transform: rotate(45deg);
+  width: 5px;
+}
+
+.group-fold.is-folded::before,
+.more-options:not([open]) summary::before {
+  margin-top: 0;
+  transform: rotate(-45deg);
+}
+
 .row {
   align-items: center;
   border-radius: 6px;
@@ -782,8 +814,8 @@ html.window-inactive :is(.toolbar-title, .toolbar-button, .toolbar-popup select,
   background: var(--selection-unfocused);
 }
 
-.row.is-cursor :is(.row-number, .row-wait, .row-tag),
-.row.is-marked :is(.row-number, .row-wait, .row-tag) {
+.row.is-cursor :is(.row-number, .row-wait, .row-tag, .row-message),
+.row.is-marked :is(.row-number, .row-wait, .row-tag, .row-message) {
   color: var(--label);
 }
 
@@ -792,7 +824,7 @@ html:not(.window-inactive) :is(.board-list, .drawer-rows):focus-within .row.is-c
   color: var(--selection-text);
 }
 
-html:not(.window-inactive) :is(.board-list, .drawer-rows):focus-within .row.is-cursor :is(.row-number, .row-wait, .row-tag) {
+html:not(.window-inactive) :is(.board-list, .drawer-rows):focus-within .row.is-cursor :is(.row-number, .row-wait, .row-tag, .row-message) {
   color: var(--selection-text);
 }
 
@@ -908,6 +940,27 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   white-space: nowrap;
 }
 
+/* The title, and below it the message of an open block or review. */
+.row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-text .row-title {
+  flex: none;
+}
+
+.row-message {
+  color: var(--secondary-label);
+  font-size: 12px;
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .row-wait,
 .row-tag {
   color: var(--secondary-label);
@@ -920,6 +973,39 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   align-items: center;
   display: inline-flex;
   gap: 2px;
+}
+
+/* A narrow board keeps the width for the titles; the task pane shows the thread. */
+@container board (max-width: 520px) {
+  .row-thread {
+    display: none;
+  }
+}
+
+/* An empty date field shows its date parts only while it has focus, because WebKit fills them with today. */
+.date-field {
+  display: block;
+  flex: 1;
+  position: relative;
+}
+
+.date-field.is-empty:not(:focus-within) ::-webkit-datetime-edit {
+  opacity: 0;
+}
+
+.date-field.is-empty:not(:focus-within)::before {
+  color: var(--secondary-label);
+  content: "None";
+  left: 7px;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.date-field input {
+  width: 100%;
 }
 
 /* The task pane or the done drawer beside the board; its content starts below the toolbar and scrolls under it. */
@@ -1057,7 +1143,7 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   min-width: 0;
 }
 
-.assignee,
+.saving-field,
 .runs-after {
   width: 100%;
 }
@@ -1077,16 +1163,16 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   color: var(--secondary-label);
 }
 
-.assignee {
+.saving-field {
   display: block;
   position: relative;
 }
 
-.assignee input {
+.saving-field input {
   width: 100%;
 }
 
-.assignee input.has-clear {
+.saving-field input.has-clear {
   padding-right: 24px;
 }
 
@@ -1209,7 +1295,9 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
 .checks,
 .replies,
 .activity,
-.steps ul {
+
+.steps ul,
+.artifacts ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1273,6 +1361,46 @@ html:not(.window-inactive) .board-list:focus-within .row.is-cursor .row-check {
   display: flex;
   gap: 8px;
   min-height: 28px;
+}
+
+.artifacts li {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.artifact-text {
+  align-items: flex-start;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.artifact-text .link-button {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-meta {
+  color: var(--secondary-label);
+  font-size: 12px;
+  line-height: 15px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifacts > input {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
 }
 
 .steps li input[type="checkbox"] {
@@ -1549,10 +1677,17 @@ kbd {
   user-select: text;
 }
 
+/* The buttons stay in view while a tall sheet scrolls; the margins cover the padding of the sheet around them. */
 .sheet-actions {
+  background: var(--surface);
+  bottom: 0;
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+  margin: 0 -20px -20px;
+  padding: 0 20px 20px;
+  position: sticky;
+  z-index: 2;
 }
 
 /* A destructive choice shows in red and is never the default button. */
@@ -1728,6 +1863,42 @@ html.is-mac .pane-toolbar {
 
 .form-grid input:not([type="radio"], [type="checkbox"]) {
   width: 100%;
+}
+
+.more-options summary {
+  align-items: center;
+  color: var(--secondary-label);
+  cursor: default;
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  padding-left: 4px;
+}
+
+.more-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-options .form-grid {
+  margin-top: 10px;
+}
+
+.more-options textarea {
+  min-height: 42px;
+}
+
+.more-options .form-grid.is-compact {
+  row-gap: 6px;
+}
+
+.form-check {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.form-check input {
+  margin: 0;
 }
 
 /* A line under the control in the second column, such as an error. */

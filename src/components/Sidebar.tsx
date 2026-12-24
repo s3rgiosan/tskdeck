@@ -45,9 +45,17 @@ function matchesFilter(item: SidebarItem, text: string): boolean {
   return item.label.toLowerCase().includes(text.trim().toLowerCase());
 }
 
-/** `onRename` receives the path of a project chosen for renaming from its context menu. */
-export function Sidebar(props: { onRename: (path: string) => void }) {
-  const { onRename } = props;
+/** The project context menu item that archives the project with its tasks. */
+export const ARCHIVE_PROJECT = "pane-archive-project";
+
+const PROJECT_MENU = [
+  { id: RENAME_PROJECT, title: "Rename…" },
+  { id: ARCHIVE_PROJECT, title: "Archive" },
+];
+
+/** `onRename` and `onArchive` receive the path of the project whose context menu item was chosen. */
+export function Sidebar(props: { onRename: (path: string) => void; onArchive: (path: string) => void }) {
+  const { onRename, onArchive } = props;
   const allRows = useDeck((s) => s.allRows);
   const scope = useDeck((s) => s.scope);
   const focus = useDeck((s) => s.focus);
@@ -61,13 +69,16 @@ export function Sidebar(props: { onRename: (path: string) => void }) {
   const menuProject = useRef<string | null>(null);
 
   usePullDownChoice((id) => {
-    if (id === RENAME_PROJECT && menuProject.current !== null) onRename(menuProject.current);
+    const path = menuProject.current;
+    if (path === null) return;
+    if (id === RENAME_PROJECT) onRename(path);
+    if (id === ARCHIVE_PROJECT) onArchive(path);
   });
 
   function showProjectMenu(e: React.MouseEvent, path: string) {
     e.preventDefault();
     menuProject.current = path;
-    showPullDown([{ id: RENAME_PROJECT, title: "Rename…" }], e.clientX, e.clientY).catch(() => null);
+    showPullDown(PROJECT_MENU, e.clientX, e.clientY).catch(() => null);
   }
 
   /** Opens the highlighted project's menu below its row; the context-menu key and Shift+F10 reach the list. */
@@ -79,7 +90,7 @@ export function Sidebar(props: { onRename: (path: string) => void }) {
     e.preventDefault();
     menuProject.current = current.scope.path;
     const rect = row.getBoundingClientRect();
-    showPullDown([{ id: RENAME_PROJECT, title: "Rename…" }], rect.left, rect.bottom).catch(() => null);
+    showPullDown(PROJECT_MENU, rect.left, rect.bottom).catch(() => null);
   }
 
   const [filter, setFilter] = useState<Filter | null>(null);

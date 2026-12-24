@@ -9,6 +9,8 @@ use tskdeck_lib::tsk::locate::{default_candidates, locate};
 use tskdeck_lib::tsk::model::*;
 use tskdeck_lib::tsk::outcome::parse_status_outcome;
 use tskdeck_lib::tsk::runner::{Tsk, TskError};
+use tskdeck_lib::tsk::version::installed_version;
+use tskdeck_lib::tsk::write;
 
 fn tsk_for(store: &Path) -> Tsk {
     let home = dirs::home_dir();
@@ -27,10 +29,7 @@ fn tsk_for(store: &Path) -> Tsk {
 fn capture(title: &str) -> CaptureInput {
     CaptureInput {
         title: title.into(),
-        notes: None,
-        project: None,
-        thread: None,
-        assignee: None,
+        ..Default::default()
     }
 }
 
@@ -56,7 +55,7 @@ fn contract_with_real_tsk() {
     let tsk = tsk_for(store.path());
 
     // 1. add with a dash-leading title
-    let added: AddResult = tsk.json(&add_args(&capture("-5 degrees"))).unwrap();
+    let added: AddResult = tsk.json(&add_args(&capture("-5 degrees"), false)).unwrap();
     assert_eq!(added.outcome, "created");
     let n = added.number;
     assert_eq!(detail(&tsk, n).row.title, "-5 degrees");
@@ -89,6 +88,7 @@ fn contract_with_real_tsk() {
             needs: None,
             options: vec!["postgres".into(), "-sqlite".into()],
             on: None,
+            artifacts: vec![],
         },
     ))
     .unwrap();
@@ -115,6 +115,7 @@ fn contract_with_real_tsk() {
             checks: vec!["a".into(), "b".into()],
             next: None,
             on: None,
+            artifacts: vec![],
         },
     ))
     .unwrap();
@@ -124,7 +125,7 @@ fn contract_with_real_tsk() {
     assert!(review.checks.iter().all(|c| c.state == CheckState::Open));
 
     // 7. retarget the review at another task
-    let second: AddResult = tsk.json(&add_args(&capture("second task"))).unwrap();
+    let second: AddResult = tsk.json(&add_args(&capture("second task"), false)).unwrap();
     tsk.run(&edit_args(
         n,
         &EditInput {
@@ -134,6 +135,7 @@ fn contract_with_real_tsk() {
             unassign: false,
             after: None,
             on: Some(format!("T{}", second.number)),
+            ..Default::default()
         },
     ))
     .unwrap();
@@ -149,6 +151,7 @@ fn contract_with_real_tsk() {
             needs: None,
             options: vec![],
             on: Some(format!("T{n}")),
+            artifacts: vec![],
         },
     ))
     .unwrap();
@@ -194,13 +197,17 @@ fn contract_steps_edit_status_and_scopes() {
     let tsk = tsk_for(store.path());
 
     let added: AddResult = tsk
-        .json(&add_args(&CaptureInput {
-            title: "scoped".into(),
-            notes: None,
-            project: Some(project_path.clone()),
-            thread: Some("auth".into()),
-            assignee: Some("zed".into()),
-        }))
+        .json(&add_args(
+            &CaptureInput {
+                title: "scoped".into(),
+                notes: None,
+                project: Some(project_path.clone()),
+                thread: Some("auth".into()),
+                assignee: Some("zed".into()),
+                ..Default::default()
+            },
+            false,
+        ))
         .unwrap();
     let n = added.number;
 
@@ -246,7 +253,7 @@ fn contract_steps_edit_status_and_scopes() {
     assert_eq!(detail(&tsk, n).steps.len(), 2);
 
     // edit --after, then --clear-after
-    let second: AddResult = tsk.json(&add_args(&capture("second"))).unwrap();
+    let second: AddResult = tsk.json(&add_args(&capture("second"), false)).unwrap();
     let link = EditInput {
         title: None,
         notes: None,
@@ -254,6 +261,7 @@ fn contract_steps_edit_status_and_scopes() {
         unassign: false,
         after: Some(vec![second.number]),
         on: None,
+        ..Default::default()
     };
     tsk.run(&edit_args(n, &link)).unwrap();
     let linked = detail(&tsk, n).row.after;
@@ -345,10 +353,13 @@ fn contract_project_titles() {
     let project = tempfile::tempdir().unwrap();
     let tsk = tsk_for(store.path());
     let added: AddResult = tsk
-        .json(&add_args(&CaptureInput {
-            project: Some(project.path().to_string_lossy().into_owned()),
-            ..capture("titled")
-        }))
+        .json(&add_args(
+            &CaptureInput {
+                project: Some(project.path().to_string_lossy().into_owned()),
+                ..capture("titled")
+            },
+            false,
+        ))
         .unwrap();
     // tsk stores the project's canonical path; tskdeck names a project by the path on its rows.
     let path = detail(&tsk, added.number).row.project.expect("project row");
@@ -366,10 +377,13 @@ fn contract_project_titles() {
     // refusals carry a code; a title in use elsewhere is taken whatever its case
     let other = tempfile::tempdir().unwrap();
     let second: AddResult = tsk
-        .json(&add_args(&CaptureInput {
-            project: Some(other.path().to_string_lossy().into_owned()),
-            ..capture("other")
-        }))
+        .json(&add_args(
+            &CaptureInput {
+                project: Some(other.path().to_string_lossy().into_owned()),
+                ..capture("other")
+            },
+            false,
+        ))
         .unwrap();
     let other_path = detail(&tsk, second.number)
         .row
@@ -404,7 +418,7 @@ fn start() -> StatusChange {
 fn contract_checks_and_cleared_cards() {
     let store = tempfile::tempdir().unwrap();
     let tsk = tsk_for(store.path());
-    let added: AddResult = tsk.json(&add_args(&capture("reviewed"))).unwrap();
+    let added: AddResult = tsk.json(&add_args(&capture("reviewed"), false)).unwrap();
     let n = added.number;
 
     let block = |why: &str, options: Vec<String>| StatusChange::Blocked {
@@ -412,6 +426,7 @@ fn contract_checks_and_cleared_cards() {
         needs: None,
         options,
         on: None,
+        artifacts: vec![],
     };
     tsk.run(&status_args(n, &block("why", vec!["a".into()])))
         .unwrap();
@@ -426,6 +441,7 @@ fn contract_checks_and_cleared_cards() {
         checks,
         next: None,
         on: None,
+        artifacts: vec![],
     };
     tsk.run(&status_args(
         n,
@@ -458,14 +474,17 @@ fn contract_status_outcomes() {
         tsk.env.push((host.into(), OsString::new()));
     }
 
-    let first: AddResult = tsk.json(&add_args(&capture("first"))).unwrap();
-    let second: AddResult = tsk.json(&add_args(&capture("second"))).unwrap();
+    let first: AddResult = tsk.json(&add_args(&capture("first"), false)).unwrap();
+    let second: AddResult = tsk.json(&add_args(&capture("second"), false)).unwrap();
     let agents: AddResult = tsk
-        .json(&add_args(&CaptureInput {
-            project: Some(project.path().to_string_lossy().into_owned()),
-            assignee: Some("bot".into()),
-            ..capture("for an agent")
-        }))
+        .json(&add_args(
+            &CaptureInput {
+                project: Some(project.path().to_string_lossy().into_owned()),
+                assignee: Some("bot".into()),
+                ..capture("for an agent")
+            },
+            false,
+        ))
         .unwrap();
     assert_eq!(
         detail(&tsk, agents.number).row.assignee_kind.as_deref(),
@@ -488,6 +507,7 @@ fn contract_status_outcomes() {
         unassign: false,
         after: Some(vec![first.number]),
         on: None,
+        ..Default::default()
     };
     tsk.run(&edit_args(second.number, &after)).unwrap();
     let stdout = tsk
@@ -509,10 +529,13 @@ fn contract_project_unarchive() {
     let project = tempfile::tempdir().unwrap();
     let tsk = tsk_for(store.path());
     let added: AddResult = tsk
-        .json(&add_args(&CaptureInput {
-            project: Some(project.path().to_string_lossy().into_owned()),
-            ..capture("shelved")
-        }))
+        .json(&add_args(
+            &CaptureInput {
+                project: Some(project.path().to_string_lossy().into_owned()),
+                ..capture("shelved")
+            },
+            false,
+        ))
         .unwrap();
     let path = detail(&tsk, added.number).row.project.expect("project row");
     tsk.run(&["project".into(), "archive".into(), path.clone()])
@@ -524,7 +547,219 @@ fn contract_project_unarchive() {
     let rows: Vec<TaskRow> = tsk.json(&list_args(&Scope::All, &shelf)).unwrap();
     assert_eq!(rows[0].archived.as_deref(), Some("project archived"));
 
-    tsk.run(&project_unarchive_args(&path)).unwrap();
+    tsk.run(&project_archive_args(&path, false)).unwrap();
     let rows: Vec<TaskRow> = tsk.json(&list_args(&Scope::All, &live())).unwrap();
     assert_eq!(rows[0].number, added.number);
+}
+
+fn rows(tsk: &Tsk, scope: &Scope, options: &ListOptions) -> Vec<TaskRow> {
+    tsk.json(&list_args(scope, options)).unwrap()
+}
+
+#[test]
+#[ignore]
+fn contract_capture_in_full() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let first = write::capture(&tsk, &capture("first")).unwrap().number;
+    let full = CaptureInput {
+        due: Some("2030-01-02".into()),
+        steps: vec!["-one".into(), "two".into()],
+        after: vec![first],
+        ready: true,
+        thread: Some("t".into()),
+        ..capture("-full")
+    };
+    let captured = write::capture(&tsk, &full).unwrap();
+    assert_eq!(captured.left, None);
+    let d = detail(&tsk, captured.number);
+    assert_eq!(d.row.status, Status::Ready);
+    assert_eq!(d.row.due.as_deref(), Some("2030-01-02"));
+    assert_eq!((d.row.steps_done, d.row.steps_total), (0, 2));
+    assert_eq!(d.row.after[0].task, first);
+    assert_eq!(d.steps[0].text, "-one");
+}
+
+#[test]
+#[ignore]
+fn contract_edits_thread_due_and_base() {
+    let store = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    ] {
+        let git = std::process::Command::new("git")
+            .arg("-C")
+            .arg(project.path())
+            .args(args)
+            .status();
+        assert!(git.unwrap().success());
+    }
+    let tsk = tsk_for(store.path());
+    let input = CaptureInput {
+        project: Some(project.path().to_string_lossy().into_owned()),
+        ..capture("edited")
+    };
+    let n = write::capture(&tsk, &input).unwrap().number;
+    let edit = |thread: &str, due: &str, base: &str| {
+        let input = EditInput {
+            thread: Some(thread.into()),
+            due: Some(due.into()),
+            base: Some(base.into()),
+            ..Default::default()
+        };
+        tsk.run(&edit_args(n, &input)).unwrap();
+        let row = detail(&tsk, n).row;
+        (row.thread, row.due, row.base)
+    };
+    assert_eq!(
+        edit("a.b", "2030-01-02", "main"),
+        (
+            Some("a.b".into()),
+            Some("2030-01-02".into()),
+            Some("main".into())
+        )
+    );
+    assert_eq!(edit("", "", ""), (None, None, None));
+
+    let by_due = ListOptions {
+        sort: Sort::Due,
+        ..live()
+    };
+    assert_eq!(rows(&tsk, &Scope::All, &by_due).len(), 1);
+}
+
+#[test]
+#[ignore]
+fn contract_deleted_tasks() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let n = write::capture(&tsk, &capture("deleted")).unwrap().number;
+    // The CLI deletes no task, so the store file gets the mark that the terminal board writes.
+    let file = store.path().join("tsk.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json["tasks"][0]["soft_deleted"] = true.into();
+    std::fs::write(&file, json.to_string()).unwrap();
+
+    let deleted = ListOptions {
+        shelf: Shelf::Deleted,
+        ..live()
+    };
+    assert!(rows(&tsk, &Scope::All, &live()).is_empty());
+    assert_eq!(rows(&tsk, &Scope::Desk, &deleted)[0].number, n);
+    // tsk lists the task at once, and moves it to the trash with the next save.
+    let recent = write::undelete(&tsk, n).unwrap_err().to_string();
+    assert!(recent.contains("Ctrl+U"), "{recent}");
+    write::capture(&tsk, &capture("another")).unwrap();
+    write::undelete(&tsk, n).unwrap();
+    let listed = rows(&tsk, &Scope::All, &live());
+    assert!(listed.iter().any(|r| r.number == n));
+}
+
+#[test]
+#[ignore]
+fn contract_archives_a_project() {
+    let store = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let path = project.path().to_string_lossy().into_owned();
+    let input = CaptureInput {
+        project: Some(path.clone()),
+        ..capture("shelved")
+    };
+    write::capture(&tsk, &input).unwrap();
+    let path = rows(&tsk, &Scope::All, &live())[0].project.clone().unwrap();
+    tsk.run(&project_archive_args(&path, true)).unwrap();
+    assert!(rows(&tsk, &Scope::All, &live()).is_empty());
+    tsk.run(&project_archive_args(&path, false)).unwrap();
+    assert_eq!(rows(&tsk, &Scope::All, &live()).len(), 1);
+}
+
+#[test]
+#[ignore]
+fn contract_done_with_nothing_to_clean() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let n = write::capture(&tsk, &capture("done")).unwrap().number;
+    let outcome = write::set_status(&tsk, n, &StatusChange::Done { clean: true }).unwrap();
+    assert_eq!(outcome.note, None);
+    assert_eq!(detail(&tsk, n).row.status, Status::Done);
+}
+
+/// Sets and artifacts need tsk 0.15.0.
+#[test]
+#[ignore]
+fn contract_sets_and_artifacts() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    if installed_version(&tsk).unwrap() < (0, 15, 0) {
+        return;
+    }
+    let a = write::capture(&tsk, &capture("a")).unwrap().number;
+    let b = write::capture(&tsk, &capture("b · T9 started"))
+        .unwrap()
+        .number;
+    let done = SetChange::Status {
+        change: StatusChange::Done { clean: false },
+    };
+    assert!(tsk.run(&set_args(&[a, 99], &done)).is_err());
+    assert_eq!(detail(&tsk, a).row.status, Status::Open);
+    let stdout = tsk.run(&set_args(&[a, b], &done)).unwrap();
+    assert!(parse_status_outcome(&stdout).released.is_empty());
+    assert_eq!(detail(&tsk, b).row.status, Status::Done);
+    let assign = SetChange::Edit {
+        input: EditInput {
+            assignee: Some("me".into()),
+            ..Default::default()
+        },
+    };
+    tsk.run(&set_args(&[a, b], &assign)).unwrap();
+    assert!(detail(&tsk, b).row.assignee.is_some());
+    tsk.run(&set_args(&[a, b], &SetChange::Archive { archived: true }))
+        .unwrap();
+    let archived = ListOptions {
+        shelf: Shelf::Archived,
+        ..live()
+    };
+    assert_eq!(rows(&tsk, &Scope::All, &archived).len(), 2);
+
+    let link = "https://example.test/1";
+    tsk.run(&artifact_add_args(a, link, Some("-label")))
+        .unwrap();
+    tsk.run(&artifact_add_args(a, "/tmp/example.txt", None))
+        .unwrap();
+    assert_eq!(
+        detail(&tsk, a).artifacts[0].label.as_deref(),
+        Some("-label")
+    );
+    write::remove_artifact(&tsk, a, link).unwrap();
+    assert!(write::remove_artifact(&tsk, a, link).is_err());
+    let left: Vec<_> = detail(&tsk, a)
+        .artifacts
+        .into_iter()
+        .map(|x| x.target)
+        .collect();
+    assert_eq!(left, vec!["/tmp/example.txt"]);
+
+    let block = StatusChange::Blocked {
+        why: Some("w".into()),
+        needs: None,
+        options: vec![],
+        on: None,
+        artifacts: vec![link.into()],
+    };
+    tsk.run(&status_args(a, &block)).unwrap();
+    assert_eq!(detail(&tsk, a).artifacts.len(), 2);
 }

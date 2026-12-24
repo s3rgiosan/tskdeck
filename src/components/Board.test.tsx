@@ -1,13 +1,15 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useDeck } from "../state/store";
-import { row } from "../test/fixtures";
+import { blockOn, row } from "../test/fixtures";
 import { Board } from "./Board";
 
 const A = "/home/test/a/wordpress/wp-content";
 const B = "/home/test/b/wordpress/wp-content";
 
 beforeEach(() => {
+  localStorage.clear();
   useDeck.setState(useDeck.getInitialState(), true);
   const rows = [
     row({ number: 1, status: "started", project: A, group: "wp-content" }),
@@ -101,5 +103,38 @@ describe("Board multi-select", () => {
     const other = screen.getByRole("option", { name: /T2/ });
     expect(marked.querySelector(".row-check")).toHaveClass("is-checked");
     expect(other.querySelector(".row-check")).not.toHaveClass("is-checked");
+  });
+});
+
+describe("folding a group", () => {
+  it("hides its rows, shows how many there are, and opens again", async () => {
+    render(<Board onNewTask={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "a/wordpress/wp-content" }));
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    const folded = screen.getByRole("button", { name: /^a\/wordpress\/wp-content\s*1$/ });
+    expect(folded).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(folded);
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
+  it("doesn't call the board empty when every group is folded", async () => {
+    render(<Board onNewTask={() => {}} />);
+    for (const button of document.querySelectorAll<HTMLElement>(".group-fold")) await userEvent.click(button);
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.getByText("In Motion")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New Task" })).not.toBeInTheDocument();
+  });
+});
+
+describe("row details", () => {
+  it("shows the steps done, the due day and what a block says", () => {
+    const block = { ...blockOn("you"), why: null, needs: "A decision" };
+    const rows = [row({ number: 1, status: "blocked", block, steps_done: 1, steps_total: 3, due: "2020-01-02" }), row({ number: 2 })];
+    useDeck.setState({ rows, allRows: rows });
+    render(<Board onNewTask={() => {}} />);
+    expect(screen.getByRole("img", { name: "1 of 3 steps done" })).toHaveTextContent("1/3");
+    expect(screen.getByText(/^Overdue /)).toBeInTheDocument();
+    expect(screen.getByText("A decision")).toBeInTheDocument();
+    expect(document.querySelectorAll(".row-tag")).toHaveLength(2);
   });
 });

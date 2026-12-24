@@ -19,14 +19,17 @@ pub struct StatusOutcome {
     pub released: Vec<Released>,
 }
 
-/// Reads the text `tsk status` prints. The first line repeats the status and the task's title;
-/// each later line reports a launch, a delivery or the tasks a completion started.
+/// Reads the text `tsk status` prints. A line for each task repeats its status and its title;
+/// each other line reports a launch, a delivery or the tasks a completion started.
 pub fn parse_status_outcome(stdout: &str) -> StatusOutcome {
     let mut outcome = StatusOutcome::default();
     if stdout.starts_with("dispatched T") {
         outcome.launched = true;
     }
     for line in stdout.lines().skip(1) {
+        if line.starts_with("status T") {
+            continue;
+        }
         if line.starts_with("dispatched T") {
             outcome.launched = true;
         } else if let Some(reason) = line.strip_prefix("no launch: ") {
@@ -113,6 +116,15 @@ mod tests {
             kept.note.as_deref(),
             Some("could not reach @bot; feedback kept on the task")
         );
+    }
+
+    #[test]
+    fn the_titles_of_a_set_are_not_read_as_reports() {
+        let outcome = parse_status_outcome(
+            "status T1 done a\nstatus T2 done b · T9 started\nT4 started · T2 done\n",
+        );
+        let released: Vec<_> = outcome.released.iter().map(|r| r.number).collect();
+        assert_eq!(released, vec![4]);
     }
 
     #[test]

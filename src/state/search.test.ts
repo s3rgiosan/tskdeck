@@ -202,7 +202,7 @@ describe("undo robustness", () => {
 describe("capture", () => {
   it("gives the new task the cursor", async () => {
     const rows = [row({ number: 1, status: "ready" }), row({ number: 9, status: "ready", title: "New" })];
-    vi.mocked(api.capture).mockResolvedValue(9);
+    vi.mocked(api.capture).mockResolvedValue({ number: 9, left: null });
     vi.mocked(api.listScope).mockResolvedValue(rows);
     await useDeck.getState().capture({ title: "New" });
     const { cursor } = useDeck.getState();

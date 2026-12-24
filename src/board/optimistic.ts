@@ -16,6 +16,9 @@ function patchTask<T extends TaskRow>(task: T, input: EditInput): T {
   if (input.title != null) next.title = input.title;
   if (input.unassign) next.assignee = null;
   else if (input.assignee != null) next.assignee = input.assignee;
+  if (input.thread != null) next.thread = input.thread || null;
+  if (input.due != null) next.due = input.due || null;
+  if (input.base != null) next.base = input.base || null;
   return next;
 }
 
@@ -79,6 +82,13 @@ export function applyOptimistic(
         rows: mapRows((r) => patchCheck(r, n, mark)),
         detail: onDetail ? patchCheck(detail, n, mark) : detail,
       };
+    }
+    case "project":
+      return { rows: cmd.archived ? rows.filter((r) => r.project !== cmd.path) : rows, detail };
+    case "artifact": {
+      const { op } = cmd;
+      if (!onDetail || op.kind !== "remove") return { rows, detail };
+      return { rows, detail: { ...detail, artifacts: detail.artifacts?.filter((a) => a.target !== op.target) } };
     }
     case "archive":
       return { rows: rows.filter((r) => r.number !== cmd.number), detail };

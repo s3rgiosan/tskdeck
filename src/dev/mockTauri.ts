@@ -6,7 +6,8 @@
 // `?update` reports a newer release, which the sidebar card and Check Now show; `?manyprojects` adds 30 projects, so the
 // sidebar lists scroll, and `?sidebarscroll` also scrolls them to the end; `?drawer` opens the Done drawer; `?notice`
 // shows what a start of T4 left undone, at the foot of the board or in the pane of T4; `?gone` refuses each start of an
-// agent's task because the agent is gone.
+// agent's task because the agent is gone; `?tsk=<version>` sets the tsk version; `?group=<grouping>` groups the board;
+// `?newtask` opens New Task with More Options shown.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Block, ListOptions, Review, Settings, Status, TaskDetail, TaskRow, Timestamp } from "../api/types";
@@ -62,10 +63,19 @@ const review: Review = {
   answered: false,
 };
 
+/** The day `offset` days from today, as tsk writes a due day. */
+function day(offset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+
+const DELETED: TaskRow[] = [row(14, "Rewrite the old scripts", "open")];
+
 const TASKS: TaskRow[] = [
-  row(1, "Write release notes", "blocked", { project: "/Users/example/website", thread: "launch", assignee: "claude", assignee_kind: "agent", block }),
-  row(2, "Add search to the sidebar", "review", { project: "/Users/example/mobile", thread: "launch", assignee: "claude", assignee_kind: "agent", review }),
-  row(3, "Fix layout on narrow screens", "started", { project: "/Users/example/website", assignee: "alex", assignee_kind: "person" }),
+  row(1, "Write release notes", "blocked", { project: "/Users/example/website", thread: "launch", assignee: "claude", assignee_kind: "agent", block, steps_done: 1, steps_total: 3, due: day(-2) }),
+  row(2, "Add search to the sidebar", "review", { project: "/Users/example/mobile", thread: "launch", assignee: "claude", assignee_kind: "agent", review, due: day(0), base: "main" }),
+  row(3, "Fix layout on narrow screens", "started", { project: "/Users/example/website", assignee: "alex", assignee_kind: "person", steps_done: 4, steps_total: 12, due: day(9) }),
   row(4, "Migrate settings storage", "started", { project: "/Users/example/mobile", assignee: "claude", assignee_kind: "agent" }),
   row(5, "Draft onboarding copy", "ready", { project: "/Users/example/website", thread: "launch" }),
   row(6, "Review icon set", "ready", { assignee: "alex", assignee_kind: "person" }),
@@ -85,6 +95,10 @@ const DETAIL: Record<number, Partial<TaskDetail>> = {
       { id: "s1", short_id: "a1", done: true, text: "Collect merged changes" },
       { id: "s2", short_id: "a2", done: false, text: "Group entries" },
       { id: "s3", short_id: "a3", done: false, text: "Proofread" },
+    ],
+    artifacts: [
+      { target: "https://example.com/website/pull/12", label: "Pull request 12", by: "claude", at: ago(80) },
+      { target: "/Users/example/website/docs/changelog-draft-with-a-long-name.md", label: null, by: "claude", at: ago(70) },
     ],
     activity: [
       { at: ago(240), by: "alex", kind: "created", detail: null },
@@ -130,8 +144,21 @@ const SETTINGS: Settings = {
 };
 
 function listScope(scope: { kind: string; path?: string; name?: string }, options: ListOptions): TaskRow[] {
+  if (options.shelf === "deleted") return DELETED;
   const shelf = (r: TaskRow) => (r.archived ? "archived" : r.status === "done" ? "done" : "live");
-  return TASKS.filter((r) => {
+  const groupOf = (r: TaskRow) => {
+    switch (options.group) {
+      case "project":
+        return r.project?.split("/").pop() ?? "desk";
+      case "thread":
+        return r.thread === null ? "no thread" : `#${r.thread}`;
+      case "assignee":
+        return r.assignee === null ? "unassigned" : `@${r.assignee}`;
+      default:
+        return null;
+    }
+  };
+  return TASKS.map((r) => ({ ...r, group: groupOf(r) })).filter((r) => {
     if (shelf(r) !== options.shelf) return false;
     switch (scope.kind) {
       case "project":
@@ -149,7 +176,7 @@ function listScope(scope: { kind: string; path?: string; name?: string }, option
 function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
   switch (cmd) {
     case "tsk_info":
-      return { path: SETTINGS.tskPath, version: "1.0.0", supported: true, minimum: "1.0.0" };
+      return { path: SETTINGS.tskPath, version: params.get("tsk") ?? "0.15.0", supported: true, minimum: "0.14.0" };
     case "list_scope":
       return listScope(payload.scope as { kind: string }, payload.options as ListOptions);
     case "get_task": {
@@ -160,7 +187,7 @@ function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
     case "get_settings":
       return SETTINGS;
     case "capture":
-      return TASKS.length + 1;
+      return { number: TASKS.length + 1, left: null };
     case "set_project_title": {
       const title = typeof payload.title === "string" ? payload.title : null;
       const folded = title?.toLowerCase();
@@ -183,11 +210,17 @@ function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
       const note = change.kind === "start" && change.dispatch && assigned ? "no agent launched: outside Herdr or Rex" : null;
       return { launched: false, note, released: [] };
     }
+    case "write_set":
+      return { launched: false, note: null, released: [] };
     case "edit_task":
     case "step":
     case "reply":
     case "set_archived":
-    case "unarchive_project":
+    case "set_project_archived":
+    case "undelete_task":
+    case "add_artifact":
+    case "remove_artifact":
+    case "open_artifact":
     case "save_settings":
     case "relocate_tsk":
     case "open_settings":
@@ -259,5 +292,25 @@ if (params.has("drawer")) {
     if (!state.loaded) return;
     unsubscribe();
     setTimeout(() => void emit("menu", "done-drawer"), 0);
+  });
+}
+
+const group = params.get("group");
+if (group) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    void state.setOptions({ group: group as ListOptions["group"] });
+  });
+}
+
+if (params.has("newtask")) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    setTimeout(() => {
+      void emit("menu", "new-task");
+      setTimeout(() => document.querySelector<HTMLElement>(".more-options summary")?.click(), 100);
+    }, 0);
   });
 }

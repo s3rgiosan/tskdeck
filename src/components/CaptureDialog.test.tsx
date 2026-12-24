@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -16,10 +16,13 @@ vi.mock("../api/client", async (importOriginal) => {
   };
 });
 
+/** The fields under More Options as they start. */
+const NO_EXTRAS = { due: null, steps: [], after: [], ready: false };
+
 beforeEach(() => {
   vi.resetAllMocks();
   useDeck.setState(useDeck.getInitialState(), true);
-  vi.mocked(api.capture).mockResolvedValue(5);
+  vi.mocked(api.capture).mockResolvedValue({ number: 5, left: null });
   vi.mocked(api.listScope).mockResolvedValue([row({ number: 5 })]);
 });
 afterEach(cleanup);
@@ -41,23 +44,24 @@ describe("CaptureDialog", () => {
       project: "/home/test/site",
       thread: null,
       assignee: null,
+      ...NO_EXTRAS,
     });
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("captures a thread scope onto the desk with the thread", async () => {
     await submitIn({ scope: { kind: "thread", name: "release" } });
-    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: "release", assignee: null });
+    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: "release", assignee: null, ...NO_EXTRAS });
   });
 
   it("captures an assignee scope onto the desk with the assignee", async () => {
     await submitIn({ scope: { kind: "assignee", name: "ada" } });
-    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: null, assignee: "ada" });
+    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: null, assignee: "ada", ...NO_EXTRAS });
   });
 
   it("captures the desk and all views onto the desk", async () => {
     await submitIn({ scope: { kind: "all" } });
-    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: null, assignee: null });
+    expect(api.capture).toHaveBeenCalledWith({ title: "New", notes: null, project: null, thread: null, assignee: null, ...NO_EXTRAS });
   });
 
   it("requires a title", async () => {
@@ -98,5 +102,44 @@ describe("CaptureDialog target", () => {
     });
     render(<CaptureDialog onClose={() => {}} />);
     expect(into()).toBe("a/wordpress/wp-content");
+  });
+
+  it("sends the fields under More Options", async () => {
+    useDeck.setState({ allRows: [row({ number: 2, title: "Before" })] });
+    render(<CaptureDialog onClose={() => {}} />);
+    await userEvent.click(screen.getByText("More Options"));
+    await userEvent.type(screen.getByLabelText("Thread"), "launch");
+    await userEvent.type(screen.getByLabelText("Assignee"), "me");
+    fireEvent.change(screen.getByLabelText("Due"), { target: { value: "2030-01-02" } });
+    await userEvent.type(screen.getByLabelText("Steps"), "One{Enter}{Enter}  Two ");
+    await userEvent.click(screen.getByLabelText("Mark as ready"));
+    expect(screen.getByText(/launch thread, assigned to me/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Title"), "New{Enter}");
+    expect(api.capture).toHaveBeenCalledWith({
+      title: "New",
+      notes: null,
+      project: null,
+      thread: "launch",
+      assignee: "me",
+      due: "2030-01-02",
+      steps: ["One", "Two"],
+      after: [],
+      ready: true,
+    });
+  });
+
+  it("refuses a thread name that tsk can't take", async () => {
+    render(<CaptureDialog onClose={() => {}} />);
+    await userEvent.click(screen.getByText("More Options"));
+    await userEvent.type(screen.getByLabelText("Thread"), "two words");
+    await userEvent.type(screen.getByLabelText("Title"), "New{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("only letters, numbers, hyphens and dots");
+    expect(api.capture).not.toHaveBeenCalled();
+  });
+
+  it("says which part of a new task tsk did not write", async () => {
+    vi.mocked(api.capture).mockResolvedValue({ number: 5, left: "after-cycle: T5 waits on itself" });
+    await submitIn({ scope: { kind: "desk" } });
+    await vi.waitFor(() => expect(useDeck.getState().notice?.text).toContain("Added, but not in full: after-cycle"));
   });
 });

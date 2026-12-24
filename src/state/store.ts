@@ -4,6 +4,7 @@ import type {
   CaptureInput,
   ListOptions,
   Scope,
+  SetChange,
   Settings,
   StatusOutcome,
   Step,
@@ -16,9 +17,10 @@ import type { SearchDoc } from "../board/search";
 import { matchesQuery } from "../board/search";
 import { runBulk as runSequential } from "../board/bulk";
 import { groupChoices, sortChoices } from "../board/choices";
+import { hasFeature } from "../board/features";
 import { applyOptimistic } from "../board/optimistic";
 import type { BoardModel } from "../board/sections";
-import { buildBoard, missingWaits, openNumbersOf } from "../board/sections";
+import { buildBoard, foldKeyOf, missingWaits, openNumbersOf, unfoldedRows } from "../board/sections";
 import { onDesk, projectLabelsOf, projectNamesOf, sameScope, sortByProject } from "../board/sidebar";
 import type { Change, Command, UndoEntry } from "../board/undo";
 import { inverseOf, withOutcome } from "../board/undo";
@@ -54,6 +56,8 @@ export interface DeckState {
   rows: TaskRow[];
   /** The current scope's rows as the last listing returned them, before any optimistic change. */
   listedRows: TaskRow[];
+  /** The folded groups, by `foldKey`. A search shows their rows. */
+  folded: string[];
   /** True once the first listing has arrived. */
   loaded: boolean;
   /** Number of the task under the cursor. */
@@ -112,6 +116,11 @@ export interface DeckState {
   /** Marks the row under the cursor, moves by `delta` and marks that row too. */
   markStep: (delta: number) => void;
   clearMarks: () => void;
+  /** Folds or unfolds a group; the cursor and the marks leave the rows it hides. */
+  toggleFold: (key: string) => void;
+  /** Folds the group of the row under the cursor; returns false when there is none. */
+  foldCursorGroup: () => boolean;
+  unfoldAll: () => void;
   saveSettings: (settings: Settings) => Promise<void>;
   /**
    * Names a project; a blank name brings back its folder name. tsk keeps the name as the project's
@@ -253,10 +262,57 @@ export function rowsInOrder(board: BoardModel): TaskRow[] {
   return [...board.needsYou, ...board.inMotion, ...board.ready, ...board.inbox];
 }
 
-/** `rows` in the order the board shows them. */
-export function boardOrder(state: Pick<DeckState, "allRows" | "archivedOpen" | "options">, rows: TaskRow[]): TaskRow[] {
-  const open = openNumbersOf(state.allRows, state.archivedOpen);
-  return rowsInOrder(buildBoard(rows, open, state.options.group));
+/** `rows` in the order the board shows them, without the rows of folded groups. */
+export function boardOrder(
+  state: Pick<DeckState, "allRows" | "archivedOpen" | "options" | "folded" | "query">,
+  rows: TaskRow[],
+): TaskRow[] {
+  const { group } = state.options;
+  const board = buildBoard(rows, openNumbersOf(state.allRows, state.archivedOpen), group);
+  return rowsInOrder(unfoldedRows(board, group, foldedNow(state)));
+}
+
+/** The folds in effect: none during a search, so each match shows. */
+export function foldedNow(state: Pick<DeckState, "folded" | "query">): string[] {
+  return state.query.trim() === "" ? state.folded : [];
+}
+
+const FOLDED_KEY = "tskdeck.foldedGroups";
+
+function readFolded(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function storeFolded(folded: string[]): void {
+  try {
+    localStorage.setItem(FOLDED_KEY, JSON.stringify(folded));
+  } catch {
+    // Without storage the groups open unfolded next time.
+  }
+}
+
+/** The one change that `cmds` make to different tasks, or null when they differ or tsk takes no set for them. */
+function setChangeOf(cmds: Command[]): SetChange | null {
+  const changes = cmds.map((cmd): SetChange | null => {
+    switch (cmd.kind) {
+      case "status":
+        return { kind: "status", change: cmd.change };
+      case "edit":
+        return { kind: "edit", input: cmd.input };
+      case "archive":
+        return { kind: "archive", archived: cmd.archived };
+      default:
+        return null;
+    }
+  });
+  const [first] = changes;
+  const wanted = JSON.stringify(first);
+  return changes.length > 1 && changes.every((c) => JSON.stringify(c) === wanted) ? first : null;
 }
 
 /** Position of the cursor task in `order`, or -1. */
@@ -353,8 +409,15 @@ async function execute(cmd: Command): Promise<StatusOutcome> {
     case "archive":
       await api.setArchived(cmd.number, cmd.archived);
       break;
-    case "restoreProject":
-      await api.unarchiveProject(cmd.path);
+    case "project":
+      await api.setProjectArchived(cmd.path, cmd.archived);
+      break;
+    case "undelete":
+      await api.undeleteTask(cmd.number);
+      break;
+    case "artifact":
+      if (cmd.op.kind === "add") await api.addArtifact(cmd.number, cmd.op.target, cmd.op.label);
+      else await api.removeArtifact(cmd.number, cmd.op.target);
       break;
     default:
       break;
@@ -570,7 +633,7 @@ async function readBoard(set: Set_, get: Get_): Promise<void> {
     // The board as last listed: an optimistic write may already have taken the cursor task off `rows`.
     const before = boardOrder(get(), filterRows(get().listedRows, query, searchIndex));
     const visible = filterRows(rows, query, searchIndex);
-    const after = boardOrder({ allRows, archivedOpen, options }, visible);
+    const after = boardOrder({ allRows, archivedOpen, options, folded: get().folded, query }, visible);
     const captured = pendingCursor !== null && after.some((r) => r.number === pendingCursor);
     set({
       allRows,
@@ -600,6 +663,38 @@ function startBoardRead(set: Set_, get: Get_): Promise<void> {
   return boardRead;
 }
 
+/** Writes one change to a set of tasks. tsk changes every task of the set or none of them. */
+async function writeSet(
+  set: Set_,
+  get: Get_,
+  numbers: number[],
+  change: SetChange,
+  changes: Change[],
+  label: string,
+): Promise<boolean> {
+  let written = true;
+  try {
+    const outcome = await api.writeSet(numbers, change);
+    const released = outcome.released.map(
+      ({ number, launched }): Change => ({ kind: "status", number, from: "ready", to: "started", launched }),
+    );
+    set({ searchIndex: withoutEntries(get().searchIndex, numbers) });
+    record(set, get, label, [...released, ...changes]);
+    const { openTask } = get();
+    if (change.kind === "status" && change.change.kind === "done" && openTask !== null && numbers.includes(openTask)) {
+      get().close();
+    }
+    const notice = noticeOf([{ number: numbers[0], note: outcome.note }]);
+    // tsk's note names the tasks it is about.
+    set({ notice: notice === null ? null : { ...notice, task: null } });
+  } catch (e) {
+    written = false;
+    set(failure(`${label} couldn't be completed`, `${writeFailureText(e)}\nNone of the ${numbers.length} tasks changed.`));
+  }
+  await get().refresh();
+  return written;
+}
+
 export const useDeck = create<DeckState>()((set, get) => ({
   tsk: null,
   tskError: null,
@@ -612,6 +707,7 @@ export const useDeck = create<DeckState>()((set, get) => ({
   archivedOpen: [],
   rows: [],
   listedRows: [],
+  folded: readFolded(),
   loaded: false,
   cursor: null,
   pendingCursor: null,
@@ -788,6 +884,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
       ({ rows, detail } = applyOptimistic(rows, detail, cmd));
     }
     set({ rows, detail, notice: null });
+    const setChange = hasFeature(get().tsk, "sets") ? setChangeOf(cmds) : null;
+    if (setChange !== null) return writeSet(set, get, cmds.map((c) => c.number), setChange, changes, label);
     const outcomes = new Map<number, StatusOutcome>();
     const result = await runSequential(
       cmds.map((_, i) => i),
@@ -832,7 +930,11 @@ export const useDeck = create<DeckState>()((set, get) => ({
           const reason = e instanceof PartialUndo ? e.reason : e;
           set({
             undo: changes.length === 0 ? get().undo : [...get().undo, { label: entry.label, changes }],
-            ...failure(`${entry.label} couldn't be undone`, `T${change.number}: ${writeFailureText(reason)}`, change.number),
+            ...failure(
+              `${entry.label} couldn't be undone`,
+              change.kind === "project" ? writeFailureText(reason) : `T${change.number}: ${writeFailureText(reason)}`,
+              change.number,
+            ),
           });
           break;
         }
@@ -845,9 +947,10 @@ export const useDeck = create<DeckState>()((set, get) => ({
 
   async capture(input) {
     try {
-      const number = await api.capture(input);
+      const { number, left } = await api.capture(input);
       set({ irreversible: "capture", searchIndex: new Map(), pendingCursor: number });
       await get().refresh();
+      if (left !== null) set({ notice: { task: number, text: `Added, but not in full: ${left.split("\n").join("; ")}` } });
       return number;
     } catch (e) {
       set(failure("The task couldn't be captured", messageOf(e)));
@@ -894,6 +997,34 @@ export const useDeck = create<DeckState>()((set, get) => ({
 
   clearMarks() {
     set({ marks: [], markMode: false });
+  },
+
+  toggleFold(key) {
+    const { folded, cursor, marks } = get();
+    const before = boardOrder(get(), get().visibleRows());
+    const next = folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key];
+    storeFolded(next);
+    const after = boardOrder({ ...get(), folded: next }, get().visibleRows());
+    set({ folded: next, cursor: keepCursor(cursor, before, after), marks: marksIn(marks, after) });
+  },
+
+  foldCursorGroup() {
+    const { cursor, options, allRows, archivedOpen, query } = get();
+    if (cursor === null || query.trim() !== "") return false;
+    const board = buildBoard(get().visibleRows(), openNumbersOf(allRows, archivedOpen), options.group);
+    for (const section of ["needsYou", "inMotion", "ready", "inbox"] as const) {
+      const row = board[section].find((r) => r.number === cursor);
+      const key = row ? foldKeyOf(row, options.group, section) : null;
+      if (key === null || get().folded.includes(key)) continue;
+      get().toggleFold(key);
+      return true;
+    }
+    return false;
+  },
+
+  unfoldAll() {
+    storeFolded([]);
+    set({ folded: [] });
   },
 
   async recheckTsk() {

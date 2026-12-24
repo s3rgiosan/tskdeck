@@ -12,27 +12,32 @@ tskdeck shows the board next to an always-visible sidebar of views, projects, th
 
 - [tsk 0.14.0 or later](https://gettsk.sh/docs/install/).
 
+Some features need a later tsk, and stay hidden or work in a simpler way until you have it:
+
+- Editing the thread of a task needs tsk 0.14.1.
+- Artifacts need tsk 0.15.0. Bulk changes are also saved as one change from tsk 0.15.0.
+
 tskdeck finds `tsk` from the path set in settings, then the login shell's `PATH`, then the default install locations. It respects `TSK_STATE_DIR`.
 
 ## What works
 
 - Sidebar with Views (Desk, All projects), Projects, Threads and Assignees, each with a live task count.
-- Project names: right-click a project in the sidebar and choose Rename… to give it a name shown wherever the project appears. The name is the tsk project title, so the terminal board and `tsk -p` use it too. Names that an older tskdeck kept in its settings move into tsk at launch.
-- Board with the NEEDS YOU, IN MOTION and ON DECK sections, plus group and sort controls.
-- Task view beside the board or as an overlay: title and notes edited in place, status, assignee and "runs after", steps, activity, and Done, Reply and Archive actions.
+- Project names: right-click a project in the sidebar and choose Rename… to give it a name shown wherever the project appears, or Archive to take it and its tasks off the board. The name is the tsk project title, so the terminal board and `tsk -p` use it too. Names that an older tskdeck kept in its settings move into tsk at launch.
+- Board with the NEEDS YOU, IN MOTION and ON DECK sections, plus group and sort controls. Rows show the steps done, the due day, and what a blocked task or a review says. Click a group heading, or press `z`, to fold the group.
+- Task view beside the board or as an overlay: title and notes edited in place, status, assignee, due day, "runs after", thread and base branch, steps, artifacts, activity, and Done, Reply and Archive actions. A finished agent task can be marked done and its worktree removed in one step.
 - The blocked and review workflow: block and review cards, options, replies, approve and send back, and changing who a task waits on. Each check of the open review round can be marked Open, Passed or Failed, and a review sent back tells the agent which checks failed.
-- Quick capture of new tasks inside the app window.
+- Quick capture of new tasks inside the app window. More Options adds a thread, an assignee, a due day, "runs after", steps, and the ready status.
 - Search, multi-select with bulk actions, and undo for changes made in tskdeck.
-- The done drawer with archived tasks and unarchive.
+- The done drawer with archived and deleted tasks, and a button to restore each one.
 - A command palette (`⌘K` / `Ctrl+K`) and a rebindable keymap that defaults to the terminal board's keys. `Ctrl` chords stay `Ctrl` on every platform; on macOS `⌘` is used for app keys only.
 - Light and dark themes that follow the system.
 
 ## Not supported yet
 
-- Moving tasks between threads or projects.
+- Moving tasks between projects.
 - Deleting tasks.
 - A system-wide capture shortcut; capture works inside the tskdeck window.
-- Archiving projects, folding groups, and hiding agent live lines.
+- Hiding agent live lines.
 - Running inside Herdr UI.
 
 ## Install

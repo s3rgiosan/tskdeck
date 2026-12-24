@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, onMenu, showPullDown } from "../api/client";
+import { api, askToOpen, onMenu, showPullDown } from "../api/client";
+import type { TaskDetail } from "../api/types";
 import { useDeck } from "../state/store";
 import { blockOn, detail, outcome, reviewOn, row } from "../test/fixtures";
 import { BlockCard } from "./BlockCard";
@@ -24,6 +25,9 @@ vi.mock("../api/client", async (importOriginal) => {
       reply: vi.fn(),
       setCheck: vi.fn(),
       setArchived: vi.fn(),
+      addArtifact: vi.fn(),
+      removeArtifact: vi.fn(),
+      openArtifact: vi.fn(),
       setProjectTitle: vi.fn(),
       getSettings: vi.fn(),
       saveSettings: vi.fn(),
@@ -32,6 +36,7 @@ vi.mock("../api/client", async (importOriginal) => {
     onBoardChanged: vi.fn(),
     onMenu: vi.fn(),
     showPullDown: vi.fn(),
+    askToOpen: vi.fn(),
   };
 });
 
@@ -231,6 +236,17 @@ describe("card submission", () => {
       number: 3,
       change: { kind: "blocked", why: "Needs a decision", needs: null, options: ["Ship", "Hold"], on: null },
     });
+  });
+
+  it("attaches the listed artifacts on a tsk that has them", async () => {
+    const run = vi.fn().mockResolvedValue(true);
+    useDeck.setState({ run, tsk: { path: "tsk", version: "0.15.0", supported: true, minimum: "0.14.0" } });
+    render(blocked(detail(row({ number: 3, status: "started" })), () => {}));
+    const field = screen.getByRole("textbox", { name: "Links and files to attach, one per line" });
+    await userEvent.type(field, "https://example.test/1\n\n /tmp/a.png ");
+    await userEvent.click(screen.getByRole("button", { name: "Block" }));
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    expect(run.mock.calls[0][0].change.artifacts).toEqual(["https://example.test/1", "/tmp/a.png"]);
   });
 
   it("keeps the block card open with its text when the change fails", async () => {
@@ -925,5 +941,111 @@ describe("project field", () => {
     });
     render(<TaskPane />);
     expect(screen.getByText("Project").nextElementSibling).toHaveTextContent("a/wordpress/wp-content");
+  });
+});
+
+describe("task fields", () => {
+  const tsk = (version: string) => ({ path: "tsk", version, supported: true, minimum: "0.14.0" });
+
+  it("sets and clears the due day", async () => {
+    open(detail({ number: 3, due: "2030-01-02" }));
+    render(<TaskPane />);
+    const field = screen.getByLabelText("Due");
+    fireEvent.change(field, { target: { value: "2030-02-03" } });
+    fireEvent.blur(field);
+    await vi.waitFor(() => expect(api.editTask).toHaveBeenCalledWith(3, { due: "2030-02-03" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear Due Date" }));
+    await vi.waitFor(() => expect(api.editTask).toHaveBeenLastCalledWith(3, { due: "" }));
+  });
+
+  it("edits the thread on a tsk that can, and refuses a bad name", async () => {
+    useDeck.setState({ tsk: tsk("0.14.1") });
+    open(detail({ number: 3 }));
+    render(<TaskPane />);
+    const field = screen.getByRole("combobox", { name: "Thread" });
+    await userEvent.type(field, "two words{Enter}");
+    expect(api.editTask).not.toHaveBeenCalled();
+    expect(useDeck.getState().error).toContain("A thread name takes only");
+    await userEvent.clear(field);
+    await userEvent.type(field, "launch{Enter}");
+    await vi.waitFor(() => expect(api.editTask).toHaveBeenCalledWith(3, { thread: "launch" }));
+  });
+
+  it("shows the thread as text on an earlier tsk", () => {
+    useDeck.setState({ tsk: tsk("0.14.0") });
+    open(detail({ number: 3, thread: "launch" }));
+    render(<TaskPane />);
+    expect(screen.queryByRole("combobox", { name: "Thread" })).not.toBeInTheDocument();
+    expect(screen.getByText("launch")).toBeInTheDocument();
+  });
+
+  it("offers a base branch for a project task only, and Undo puts it back", async () => {
+    open(detail({ number: 3, project: "/home/test/a", base: "main" }));
+    const { unmount } = render(<TaskPane />);
+    const field = screen.getByRole("combobox", { name: "Base branch" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "next{Enter}");
+    await vi.waitFor(() => expect(api.editTask).toHaveBeenCalledWith(3, { base: "next" }));
+    await useDeck.getState().undoLast();
+    expect(api.editTask).toHaveBeenLastCalledWith(3, { base: "main" });
+    unmount();
+    open(detail({ number: 3 }));
+    render(<TaskPane />);
+    expect(screen.queryByRole("combobox", { name: "Base branch" })).not.toBeInTheDocument();
+  });
+
+  it("marks done and cleans up only while the agent has a worktree", async () => {
+    const choose = listenToMenus();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ note: "the worktree was not removed" }));
+    open(detail({ number: 3, status: "started", dispatch: { worktree: "/tmp/w" } } as Partial<TaskDetail>));
+    render(<TaskPane />);
+    await vi.waitFor(() => expect(onMenu).toHaveBeenCalled());
+    await act(async () => choose("pane-done-clean"));
+    await vi.waitFor(() => expect(api.setStatus).toHaveBeenCalledWith(3, { kind: "done", clean: true }));
+    await vi.waitFor(() => expect(useDeck.getState().irreversible).toBe("Mark Done and Clean Up"));
+  });
+});
+
+describe("artifacts", () => {
+  const at: [number, number] = [1700000000, 0];
+  const task = detail({
+    number: 3,
+    artifacts: [
+      { target: "https://example.test/1", label: "Pull request", by: "claude", at },
+      { target: "/home/test/run.sh", label: null, by: "claude", at },
+    ],
+  });
+  beforeEach(() => {
+    useDeck.setState({ tsk: { path: "tsk", version: "0.15.0", supported: true, minimum: "0.14.0" } });
+    open(task);
+  });
+
+  it("opens a link at once, and a file only after a yes", async () => {
+    render(<TaskPane />);
+    await userEvent.click(screen.getByRole("button", { name: "Pull request" }));
+    expect(askToOpen).not.toHaveBeenCalled();
+    expect(api.openArtifact).toHaveBeenLastCalledWith("https://example.test/1");
+    vi.mocked(askToOpen).mockResolvedValueOnce(false);
+    await userEvent.click(screen.getByRole("button", { name: "/home/test/run.sh" }));
+    expect(vi.mocked(askToOpen).mock.calls[0][1]).toContain("claude attached /home/test/run.sh");
+    expect(api.openArtifact).toHaveBeenCalledTimes(1);
+    vi.mocked(askToOpen).mockResolvedValueOnce(true);
+    await userEvent.click(screen.getByRole("button", { name: "/home/test/run.sh" }));
+    expect(api.openArtifact).toHaveBeenLastCalledWith("/home/test/run.sh");
+  });
+
+  it("adds one with a label and removes one", async () => {
+    render(<TaskPane />);
+    await userEvent.type(screen.getByRole("textbox", { name: "New artifact" }), "https://example.test/2");
+    await userEvent.type(screen.getByRole("textbox", { name: "Artifact label" }), "Preview{Enter}");
+    await vi.waitFor(() => expect(api.addArtifact).toHaveBeenCalledWith(3, "https://example.test/2", "Preview"));
+    await userEvent.click(screen.getByRole("button", { name: "Remove artifact Pull request" }));
+    await vi.waitFor(() => expect(api.removeArtifact).toHaveBeenCalledWith(3, "https://example.test/1"));
+  });
+
+  it("aren't shown on an earlier tsk", () => {
+    useDeck.setState({ tsk: { path: "tsk", version: "0.14.1", supported: true, minimum: "0.14.0" } });
+    render(<TaskPane />);
+    expect(screen.queryByRole("region", { name: "Artifacts" })).not.toBeInTheDocument();
   });
 });

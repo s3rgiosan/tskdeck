@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { TaskDetail } from "../api/types";
+import { hasFeature } from "../board/features";
 import { useDeck } from "../state/store";
 import { closeOnEscape, WaitsOn } from "./BlockCard";
-import { fieldValue, listValue } from "./lines";
+import { fieldValue, lines, listValue } from "./lines";
 
 /** Form that sends a task to review. Reviews wait on a person or an agent, never a task. */
 export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
@@ -12,6 +13,8 @@ export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
   const [checks, setChecks] = useState((task.review?.checks ?? []).map((c) => c.text).join("\n"));
   const [next, setNext] = useState(task.review?.next ?? "");
   const [on, setOn] = useState<string | null>(null);
+  const [artifacts, setArtifacts] = useState("");
+  const hasArtifacts = useDeck((s) => hasFeature(s.tsk, "artifacts"));
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -26,6 +29,7 @@ export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
       checks: listValue(checks, task.review?.checks.map((c) => c.text)),
       next: fieldValue(next, task.review?.next),
       on,
+      ...(hasArtifacts && { artifacts: lines(artifacts) }),
     };
     const written = await run(
       { kind: "status", number: task.number, change },
@@ -59,6 +63,12 @@ export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
         Next
         <input value={next} onChange={(e) => setNext(e.target.value)} />
       </label>
+      {hasArtifacts && (
+        <label>
+          Links and files to attach, one per line
+          <textarea value={artifacts} onChange={(e) => setArtifacts(e.target.value)} rows={2} />
+        </label>
+      )}
       <label>
         Waits on
         <WaitsOn value={on} allowTask={false} onChange={setOn} />

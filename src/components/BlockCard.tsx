@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { TaskDetail } from "../api/types";
 import { inputToOn, onToInput } from "../board/waits";
 import type { WaitsKind } from "../board/waits";
+import { hasFeature } from "../board/features";
 import { useDeck } from "../state/store";
-import { fieldValue, listValue } from "./lines";
+import { fieldValue, lines, listValue } from "./lines";
 import { PopUp } from "./PopUp";
 
 /**
@@ -79,6 +80,8 @@ export function BlockCard(props: { task: TaskDetail; onClose: () => void }) {
   const [needs, setNeeds] = useState(task.block?.needs ?? "");
   const [options, setOptions] = useState((task.block?.options ?? []).join("\n"));
   const [on, setOn] = useState<string | null>(null);
+  const [artifacts, setArtifacts] = useState("");
+  const hasArtifacts = useDeck((s) => hasFeature(s.tsk, "artifacts"));
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -93,6 +96,7 @@ export function BlockCard(props: { task: TaskDetail; onClose: () => void }) {
       needs: fieldValue(needs, task.block?.needs),
       options: listValue(options, task.block?.options),
       on,
+      ...(hasArtifacts && { artifacts: lines(artifacts) }),
     };
     const written = await run(
       { kind: "status", number: task.number, change },
@@ -126,6 +130,12 @@ export function BlockCard(props: { task: TaskDetail; onClose: () => void }) {
         Options, one per line
         <textarea value={options} onChange={(e) => setOptions(e.target.value)} rows={3} />
       </label>
+      {hasArtifacts && (
+        <label>
+          Links and files to attach, one per line
+          <textarea value={artifacts} onChange={(e) => setArtifacts(e.target.value)} rows={2} />
+        </label>
+      )}
       <label>
         Waits on
         <WaitsOn value={on} allowTask exclude={task.number} onChange={setOn} />

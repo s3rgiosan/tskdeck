@@ -11,11 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When tsk starts a task but launches no agent, or can't deliver an answer or feedback to the agent, tskdeck shows the reason in the open task, or at the foot of the board.
 - When the agent of an answered or sent-back task is gone, the task pane offers Relaunch.
+- Board rows show how many steps are done, the due day, and one line of what a blocked task or a review says.
+- The task pane edits the due day, the thread and the base branch of a task. Editing the thread needs tsk 0.14.1 or later.
+- The board can be sorted by due date.
+- The task pane lists the artifacts of a task, and opens, adds and removes them. tskdeck asks before it opens a file. The Block and Request Review cards can attach artifacts. Artifacts need tsk 0.15.0 or later.
+- Mark Done and Clean Up Worktree, in the task pane's menu, finishes an agent's task and removes its worktree. When tsk can't remove the worktree, tskdeck shows the reason.
+- New Task has More Options: a thread, an assignee, a due day, the tasks it runs after, steps, and the ready status.
+- A project can be archived from its context menu in the sidebar. Undo brings it back.
+- The Done drawer lists deleted tasks and restores them.
+- Groups on the board can be folded with a click or with `z`, and `Shift+Z` unfolds all of them. tskdeck remembers the folded groups.
 - Archived tasks whose project is archived have a Restore Project button in the Done drawer. Before, Restore did nothing for them.
 
 ### Changed
 
 - tskdeck needs tsk 0.14.0 or later. Project names are always the titles that tsk keeps.
+- With tsk 0.15.0 or later, a bulk change is saved as one change: every task changes, or none does.
 - Send Back is available without text when a check of the review is marked Failed.
 - Activity entries for edits, checks, base branches, artifacts, cleanups, deletions and changed replies read as sentences.
 

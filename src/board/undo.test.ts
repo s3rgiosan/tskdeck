@@ -126,3 +126,25 @@ describe("inverseOf", () => {
     expect(inverseOf({ kind: "reply", number: 5 })).toBeNull();
   });
 });
+
+describe("inverse of artifact, project and cleanup changes", () => {
+  const link = { target: "https://example.test", label: "L", by: "tester", at: [1, 0] as [number, number] };
+  const add = { kind: "add" as const, target: link.target, label: "New" };
+  it("removes an added artifact and puts a removed one back", () => {
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: null })).toEqual({
+      kind: "artifact",
+      number: 1,
+      op: { kind: "remove", target: link.target },
+    });
+    const back = { kind: "artifact", number: 1, op: { kind: "add", target: link.target, label: "L" } };
+    expect(inverseOf({ kind: "artifact", number: 1, op: { kind: "remove", target: link.target }, before: link })).toEqual(back);
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: link })).toEqual(back);
+  });
+  it("has none for a label on an artifact that had no label", () => {
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: { ...link, label: null } })).toBeNull();
+  });
+  it("has none for a done that removed the worktree, or a restored task", () => {
+    expect(inverseOf({ kind: "status", number: 1, from: "started", to: "done", cleaned: true })).toBeNull();
+    expect(inverseOf({ kind: "undelete", number: 1 })).toBeNull();
+  });
+});

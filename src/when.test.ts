@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateOf, formatWhen } from "./when";
+import { dateOf, formatWhen, formatDue } from "./when";
 
 const now = new Date(2026, 9, 28, 18, 0);
 
@@ -40,5 +40,18 @@ describe("formatWhen", () => {
 describe("dateOf", () => {
   it("reads the seconds of a tsk timestamp", () => {
     expect(dateOf([1_700_000_000, 5]).getTime()).toBe(1_700_000_000_000);
+  });
+});
+
+describe("formatDue", () => {
+  const now = new Date(2030, 0, 2, 15);
+  it.each([
+    ["2030-01-02", "Due Today"],
+    ["2030-01-03", "Due Tomorrow"],
+    ["2030-01-09", "Due Jan 9"],
+    ["2030-01-01", "Overdue Jan 1"],
+    ["2031-03-04", "Due Mar 4, 2031"],
+  ])("words %s", (due, text) => {
+    expect(formatDue(due, now, "en-US")).toBe(text);
   });
 });

@@ -44,9 +44,19 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("reply", { number: 3, text: "hello" });
   });
 
-  it("invokes unarchive_project with the path", async () => {
-    await api.unarchiveProject("/home/test/a");
-    expect(invoke).toHaveBeenCalledWith("unarchive_project", { path: "/home/test/a" });
+  it("invokes the project, set and artifact commands", async () => {
+    await api.setProjectArchived("/home/test/a", true);
+    expect(invoke).toHaveBeenCalledWith("set_project_archived", { path: "/home/test/a", archived: true });
+    await api.writeSet([1, 2], { kind: "archive", archived: true });
+    expect(invoke).toHaveBeenCalledWith("write_set", { numbers: [1, 2], change: { kind: "archive", archived: true } });
+    await api.undeleteTask(3);
+    expect(invoke).toHaveBeenCalledWith("undelete_task", { number: 3 });
+    await api.addArtifact(3, "/tmp/a", null);
+    expect(invoke).toHaveBeenCalledWith("add_artifact", { number: 3, target: "/tmp/a", label: null });
+    await api.removeArtifact(3, "/tmp/a");
+    expect(invoke).toHaveBeenCalledWith("remove_artifact", { number: 3, target: "/tmp/a" });
+    await api.openArtifact("/tmp/a");
+    expect(invoke).toHaveBeenCalledWith("open_artifact", { target: "/tmp/a" });
   });
 
   it("invokes set_check with the check position and state", async () => {
