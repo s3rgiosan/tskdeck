@@ -21,6 +21,7 @@ pub enum Shelf {
     Live,
     Done,
     Archived,
+    Deleted,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -40,6 +41,7 @@ pub enum Sort {
     Thread,
     Title,
     Assignee,
+    Due,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -50,8 +52,8 @@ pub struct ListOptions {
     pub sort: Sort,
 }
 
-/// `project: None` captures to the desk.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// `project: None` captures to the desk. `due` is a day such as `2030-01-02`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureInput {
     pub title: String,
@@ -59,6 +61,15 @@ pub struct CaptureInput {
     pub project: Option<String>,
     pub thread: Option<String>,
     pub assignee: Option<String>,
+    #[serde(default)]
+    pub due: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<String>,
+    #[serde(default)]
+    pub after: Vec<u64>,
+    /// The task starts as ready; otherwise it starts as open.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -79,19 +90,23 @@ pub enum StatusChange {
         needs: Option<String>,
         options: Vec<String>,
         on: Option<String>,
+        #[serde(default)]
+        artifacts: Vec<String>,
     },
     Review {
         done: Option<String>,
         checks: Vec<String>,
         next: Option<String>,
         on: Option<String>,
+        #[serde(default)]
+        artifacts: Vec<String>,
     },
 }
 
-/// `notes: Some("")` clears the notes, `unassign` clears the assignee and
-/// `after: Some(vec![])` clears the task links. `unassign` is a separate flag
+/// An empty `notes`, `thread`, `due` or `base` clears that field, `unassign` clears the
+/// assignee and `after: Some(vec![])` clears the task links. `unassign` is a separate flag
 /// because serde cannot tell a missing `assignee` from `null`.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EditInput {
     pub title: Option<String>,
@@ -101,6 +116,12 @@ pub struct EditInput {
     pub unassign: bool,
     pub after: Option<Vec<u64>>,
     pub on: Option<String>,
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub due: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -141,6 +162,7 @@ pub fn list_args(scope: &Scope, options: &ListOptions) -> Vec<String> {
         Shelf::Live => {}
         Shelf::Done => args.push("--done".into()),
         Shelf::Archived => args.push("--archived".into()),
+        Shelf::Deleted => args.push("--deleted".into()),
     }
     // tsk refuses --group and --sort on the done and archived shelves.
     if options.shelf == Shelf::Live {
@@ -167,6 +189,7 @@ fn push_group_and_sort(args: &mut Vec<String>, options: &ListOptions, spans_proj
         Sort::Thread => args.push("--sort=thread".into()),
         Sort::Title => args.push("--sort=title".into()),
         Sort::Assignee => args.push("--sort=assignee".into()),
+        Sort::Due => args.push("--sort=due".into()),
     }
 }
 
@@ -174,7 +197,9 @@ pub fn task_args(number: u64) -> Vec<String> {
     vec!["list".into(), task(number), "--json".into()]
 }
 
-pub fn add_args(input: &CaptureInput) -> Vec<String> {
+/// Creates the task. `at_once` also passes the steps, the task links and the status, which
+/// `tsk add` accepts from `ADD_IN_FULL_TSK`; without it `add_rest_args` sets them.
+pub fn add_args(input: &CaptureInput, at_once: bool) -> Vec<String> {
     let mut args = vec!["add".to_string(), format!("--title={}", input.title)];
     if let Some(notes) = &input.notes {
         args.push(format!("--notes={notes}"));
@@ -189,8 +214,35 @@ pub fn add_args(input: &CaptureInput) -> Vec<String> {
     if let Some(assignee) = &input.assignee {
         args.push(format!("--assignee={assignee}"));
     }
+    push_opt(&mut args, "due", &input.due);
+    if at_once {
+        for step in &input.steps {
+            args.push(format!("--step={step}"));
+        }
+        for n in &input.after {
+            args.push(format!("--after={}", task(*n)));
+        }
+        if input.ready {
+            args.push("--status=ready".into());
+        }
+    }
     args.push("--json".into());
     args
+}
+
+/// Adds a step to a new task.
+pub fn add_step_args(number: u64, text: &str) -> Vec<String> {
+    let text = text.to_string();
+    steps_args(number, &StepOp::Add { text, place: None })
+}
+
+/// Sets the tasks that a new task runs after.
+pub fn add_after_args(number: u64, after: &[u64]) -> Vec<String> {
+    let input = EditInput {
+        after: Some(after.to_vec()),
+        ..EditInput::default()
+    };
+    edit_args(number, &input)
 }
 
 pub fn status_args(number: u64, change: &StatusChange) -> Vec<String> {
@@ -224,6 +276,7 @@ pub fn status_args(number: u64, change: &StatusChange) -> Vec<String> {
             needs,
             options,
             on,
+            artifacts,
         } => {
             args.push("blocked".into());
             push_opt(&mut args, "why", why);
@@ -232,12 +285,14 @@ pub fn status_args(number: u64, change: &StatusChange) -> Vec<String> {
                 args.push(format!("--option={option}"));
             }
             push_opt(&mut args, "on", on);
+            push_artifacts(&mut args, artifacts);
         }
         StatusChange::Review {
             done,
             checks,
             next,
             on,
+            artifacts,
         } => {
             args.push("review".into());
             push_opt(&mut args, "done", done);
@@ -246,6 +301,7 @@ pub fn status_args(number: u64, change: &StatusChange) -> Vec<String> {
             }
             push_opt(&mut args, "next", next);
             push_opt(&mut args, "on", on);
+            push_artifacts(&mut args, artifacts);
         }
     }
     args
@@ -269,7 +325,74 @@ pub fn edit_args(number: u64, input: &EditInput) -> Vec<String> {
         }
     }
     push_opt(&mut args, "on", &input.on);
+    push_or_clear(&mut args, "thread", &input.thread);
+    push_or_clear(&mut args, "due", &input.due);
+    push_or_clear(&mut args, "base", &input.base);
     args
+}
+
+fn push_artifacts(args: &mut Vec<String>, artifacts: &[String]) {
+    for artifact in artifacts {
+        args.push(format!("--artifact={artifact}"));
+    }
+}
+
+/// `--name=value`, or `--clear-name` for an empty value.
+fn push_or_clear(args: &mut Vec<String>, name: &str, value: &Option<String>) {
+    match value.as_deref() {
+        None => {}
+        Some("") => args.push(format!("--clear-{name}")),
+        Some(value) => args.push(format!("--{name}={value}")),
+    }
+}
+
+/// One change that `tsk` writes to a set of tasks in one save.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SetChange {
+    Status { change: StatusChange },
+    Edit { input: EditInput },
+    Archive { archived: bool },
+}
+
+/// The command for `change` with every task of `numbers` in the place of its one task.
+pub fn set_args(numbers: &[u64], change: &SetChange) -> Vec<String> {
+    let mut args = match change {
+        SetChange::Status { change } => status_args(0, change),
+        SetChange::Edit { input } => edit_args(0, input),
+        SetChange::Archive { archived } => archive_args(0, *archived),
+    };
+    args.splice(1..2, numbers.iter().map(|n| task(*n)));
+    args
+}
+
+/// Removes the worktree of a dispatched task.
+pub fn clean_args(number: u64) -> Vec<String> {
+    vec!["clean".into(), task(number)]
+}
+
+/// Puts a deleted task back on the board.
+pub fn undelete_args(number: u64) -> Vec<String> {
+    vec!["trash".into(), "restore".into(), task(number)]
+}
+
+pub fn artifact_add_args(number: u64, target: &str, label: Option<&str>) -> Vec<String> {
+    let mut args = vec!["artifacts".into(), task(number), "add".into()];
+    if let Some(label) = label {
+        args.push(format!("--label={label}"));
+    }
+    args.push(target.to_string());
+    args
+}
+
+/// Removes the artifact at position `n`, from 1.
+pub fn artifact_remove_args(number: u64, n: usize) -> Vec<String> {
+    vec![
+        "artifacts".into(),
+        task(number),
+        "remove".into(),
+        n.to_string(),
+    ]
 }
 
 pub fn steps_args(number: u64, op: &StepOp) -> Vec<String> {
@@ -350,9 +473,10 @@ pub fn project_title_args(path: &str, title: Option<&str>) -> Vec<String> {
     args
 }
 
-/// Brings the archived project at `path` back to the working views.
-pub fn project_unarchive_args(path: &str) -> Vec<String> {
-    vec!["project".into(), "unarchive".into(), path.to_string()]
+/// Archives the project at `path` with its tasks, or brings it back.
+pub fn project_archive_args(path: &str, archived: bool) -> Vec<String> {
+    let action = if archived { "archive" } else { "unarchive" };
+    vec!["project".into(), action.into(), path.to_string()]
 }
 
 fn task(number: u64) -> String {
@@ -532,9 +656,10 @@ mod tests {
             project: Some("/home/test/site".into()),
             thread: Some("auth".into()),
             assignee: Some("me".into()),
+            ..Default::default()
         };
         assert_eq!(
-            add_args(&c),
+            add_args(&c, false),
             s(&[
                 "add",
                 "--title=Fix it",
@@ -555,9 +680,10 @@ mod tests {
             project: None,
             thread: None,
             assignee: None,
+            ..Default::default()
         };
         assert_eq!(
-            add_args(&c),
+            add_args(&c, false),
             s(&["add", "--title=-5 degrees", "--desk", "--json"])
         );
     }
@@ -664,6 +790,7 @@ mod tests {
             needs: None,
             options: vec!["postgres".into(), "sqlite".into()],
             on: None,
+            artifacts: vec![],
         };
         assert_eq!(
             status_args(5, &c),
@@ -685,6 +812,7 @@ mod tests {
             checks: vec!["a".into(), "b".into()],
             next: Some("ship".into()),
             on: Some("T9".into()),
+            artifacts: vec![],
         };
         assert_eq!(
             status_args(5, &c),
@@ -710,6 +838,7 @@ mod tests {
             unassign: true,
             after: Some(vec![]),
             on: None,
+            ..Default::default()
         };
         assert_eq!(
             edit_args(6, &e),
@@ -726,6 +855,7 @@ mod tests {
             unassign: false,
             after: Some(vec![2, 8]),
             on: None,
+            ..Default::default()
         };
         assert_eq!(
             edit_args(6, &e),
@@ -772,7 +902,7 @@ mod tests {
     #[test]
     fn project_unarchive() {
         assert_eq!(
-            project_unarchive_args("/home/test/a"),
+            project_archive_args("/home/test/a", false),
             s(&["project", "unarchive", "/home/test/a"])
         );
     }
@@ -784,6 +914,7 @@ mod tests {
             needs: Some(String::new()),
             options: vec![String::new()],
             on: None,
+            artifacts: vec![],
         };
         assert_eq!(
             status_args(5, &c),
@@ -827,5 +958,60 @@ mod tests {
         )
         .unwrap();
         assert!(!e.unassign);
+    }
+
+    #[test]
+    fn a_capture_in_full() {
+        let input = CaptureInput {
+            title: "t".into(),
+            due: Some("2030-01-02".into()),
+            steps: vec!["-a".into()],
+            after: vec![4],
+            ready: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            add_args(&input, true),
+            [
+                "add",
+                "--title=t",
+                "--desk",
+                "--due=2030-01-02",
+                "--step=-a",
+                "--after=T4",
+                "--status=ready",
+                "--json"
+            ]
+        );
+        assert_eq!(
+            add_args(&input, false),
+            ["add", "--title=t", "--desk", "--due=2030-01-02", "--json"]
+        );
+        assert_eq!(add_step_args(9, "-a"), ["steps", "T9", "add", "--", "-a"]);
+        assert_eq!(add_after_args(9, &[4]), ["edit", "T9", "--after=T4"]);
+    }
+
+    #[test]
+    fn an_empty_field_is_cleared() {
+        let set = EditInput {
+            thread: Some("a".into()),
+            due: Some(String::new()),
+            base: Some(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_args(1, &set),
+            ["edit", "T1", "--thread=a", "--clear-due", "--clear-base"]
+        );
+    }
+
+    #[test]
+    fn a_set_names_every_task() {
+        let ready = SetChange::Status {
+            change: StatusChange::Ready,
+        };
+        assert_eq!(set_args(&[1, 2], &ready), ["status", "T1", "T2", "ready"]);
+        let archive = SetChange::Archive { archived: true };
+        assert_eq!(set_args(&[1, 2], &archive), ["archive", "T1", "T2"]);
     }
 }

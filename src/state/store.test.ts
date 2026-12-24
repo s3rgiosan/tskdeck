@@ -237,7 +237,7 @@ describe("capture cursor", () => {
   it("moves the cursor to the captured task when a newer refresh lists it", async () => {
     const releases: ((rows: ReturnType<typeof row>[]) => void)[] = [];
     vi.mocked(api.listScope).mockImplementation(() => new Promise((r) => releases.push(r)));
-    vi.mocked(api.capture).mockResolvedValue(9);
+    vi.mocked(api.capture).mockResolvedValue({ number: 9, left: null });
     const rows = [row({ number: 1, status: "open" }), row({ number: 9, status: "open" })];
     const capturing = useDeck.getState().capture({ title: "Example task" });
     await vi.waitFor(() => expect(releases).toHaveLength(1));

@@ -18,6 +18,8 @@ export const ACTIONS = [
   { id: "drawer.done", label: "Show or Hide Done Drawer" },
   { id: "group", label: "Cycle Grouping" },
   { id: "sort", label: "Cycle Sorting" },
+  { id: "group.fold", label: "Fold Group" },
+  { id: "group.unfoldAll", label: "Unfold All Groups" },
   { id: "view.desk", label: "Show Desk" },
   { id: "view.lastProject", label: "Show Last Project" },
   { id: "view.all", label: "Show All Projects" },

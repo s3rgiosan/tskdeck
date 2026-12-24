@@ -113,6 +113,13 @@ pub struct TaskRow {
     pub base: Option<String>,
     pub after: Vec<AfterLink>,
     pub before: Vec<u64>,
+    /// The day the task is due, such as `2030-01-02`.
+    #[serde(default)]
+    pub due: Option<String>,
+    #[serde(default)]
+    pub steps_done: u32,
+    #[serde(default)]
+    pub steps_total: u32,
     #[serde(default)]
     pub archived: Option<String>,
     #[serde(default)]
@@ -131,6 +138,15 @@ pub struct Step {
     pub text: String,
 }
 
+/// A link or a file path attached to a task.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Artifact {
+    pub target: String,
+    pub label: Option<String>,
+    pub by: String,
+    pub at: Timestamp,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Activity {
     pub at: Timestamp,
@@ -145,6 +161,8 @@ pub struct TaskDetail {
     pub row: TaskRow,
     pub notes: Option<String>,
     pub steps: Vec<Step>,
+    #[serde(default)]
+    pub artifacts: Vec<Artifact>,
     #[serde(default)]
     pub dispatch: Option<serde_json::Value>,
     #[serde(default)]

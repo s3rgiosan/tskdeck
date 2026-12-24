@@ -1,7 +1,9 @@
 pub mod args;
+pub mod artifact;
 pub mod locate;
 pub mod model;
 pub mod outcome;
 pub mod runner;
 pub mod store_dir;
 pub mod version;
+pub mod write;

@@ -71,6 +71,10 @@ export interface TaskRow {
   base: string | null;
   after: AfterLink[];
   before: number[];
+  /** The day the task is due, as YYYY-MM-DD. */
+  due?: string | null;
+  steps_done?: number;
+  steps_total?: number;
   /** `archived` for a task archived on its own, `project archived` for one archived with its project. */
   archived?: string | null;
   group?: string | null;
@@ -92,18 +96,28 @@ export interface Activity {
   detail: unknown;
 }
 
+/** A link or an absolute file path attached to a task. */
+export interface Artifact {
+  target: string;
+  label: string | null;
+  by: string;
+  at: Timestamp;
+}
+
 export interface TaskDetail extends TaskRow {
   notes: string | null;
   steps: Step[];
+  artifacts?: Artifact[];
   dispatch?: unknown;
   past_blocks?: Block[];
   past_reviews?: Review[];
   activity: Activity[];
 }
 
-export interface AddResult {
-  outcome: string;
+/** A captured task. `left` says why tsk did not write a part of it. */
+export interface Captured {
   number: number;
+  left: string | null;
 }
 
 export type Scope =
@@ -113,9 +127,9 @@ export type Scope =
   | { kind: "thread"; name: string }
   | { kind: "assignee"; name: string };
 
-export type Shelf = "live" | "done" | "archived";
+export type Shelf = "live" | "done" | "archived" | "deleted";
 export type Group = "none" | "project" | "thread" | "assignee";
-export type Sort = "recent" | "project" | "thread" | "title" | "assignee";
+export type Sort = "recent" | "project" | "thread" | "title" | "assignee" | "due";
 
 export interface ListOptions {
   shelf: Shelf;
@@ -129,6 +143,10 @@ export interface CaptureInput {
   project?: string | null;
   thread?: string | null;
   assignee?: string | null;
+  due?: string | null;
+  steps?: string[];
+  after?: number[];
+  ready?: boolean;
 }
 
 export type StatusChange =
@@ -142,6 +160,7 @@ export type StatusChange =
       needs: string | null;
       options: string[];
       on: string | null;
+      artifacts?: string[];
     }
   | {
       kind: "review";
@@ -149,8 +168,10 @@ export type StatusChange =
       checks: string[];
       next: string | null;
       on: string | null;
+      artifacts?: string[];
     };
 
+/** An empty `notes`, `thread`, `due` or `base` clears that field. */
 export interface EditInput {
   title?: string | null;
   notes?: string | null;
@@ -158,7 +179,16 @@ export interface EditInput {
   unassign?: boolean;
   after?: number[] | null;
   on?: string | null;
+  thread?: string | null;
+  due?: string | null;
+  base?: string | null;
 }
+
+/** One change that tsk writes to a set of tasks in one save. */
+export type SetChange =
+  | { kind: "status"; change: StatusChange }
+  | { kind: "edit"; input: EditInput }
+  | { kind: "archive"; archived: boolean };
 
 export type Place =
   | { kind: "before"; id: string }
@@ -232,6 +262,8 @@ export interface StatusOutcome {
   /** What tsk did not do, such as a launch or a delivery, and why. */
   note: string | null;
   released: Released[];
+  /** Whether tsk removed the worktree of the task's agent. */
+  cleaned?: boolean;
 }
 
 export interface TskInfo {

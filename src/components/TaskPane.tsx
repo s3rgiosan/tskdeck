@@ -10,12 +10,15 @@ import type { Keymap } from "../keys/keymap";
 import { isTextTarget, resolveKeymap } from "../keys/keymap";
 import type { Handler, Handlers } from "../keys/useKeymap";
 import { useKeymap } from "../keys/useKeymap";
-import { noticeOf, useDeck } from "../state/store";
+import { failure, noticeOf, useDeck } from "../state/store";
 import { useProjectNames } from "../state/projectNames";
 import { dateOf, formatWhen } from "../when";
+import { hasFeature } from "../board/features";
+import { Artifacts } from "./Artifacts";
 import { BlockCard } from "./BlockCard";
 import { Clamp } from "./Clamp";
 import { STATUS_LABELS } from "./Board";
+import { ComboField, DateField, DependencyPicker, threadProblem, valuesOf } from "./fields";
 import { Loading } from "./Loading";
 import { ReviewCard } from "./ReviewCard";
 import { ThreadView } from "./ThreadView";
@@ -286,115 +289,110 @@ function Steps(props: { task: TaskDetail; keymap: Keymap }) {
   );
 }
 
-function Assignee(props: { task: TaskDetail; inputRef: React.RefObject<HTMLInputElement | null> }) {
-  const { task } = props;
+/** The fields that `tsk edit` sets on one task. */
+function EditFields(props: { task: TaskDetail; assigneeRef: React.RefObject<HTMLInputElement | null> }) {
+  const { task, assigneeRef } = props;
   const run = useDeck((s) => s.run);
   const allRows = useDeck((s) => s.allRows);
-  const seen = useMemo(
-    () => [...new Set(["me", ...allRows.map((r) => r.assignee).filter((a): a is string => a !== null)])],
-    [allRows],
-  );
+  const editsThread = useDeck((s) => hasFeature(s.tsk, "editThread"));
+  const current = task.after.map((a) => a.task);
+  const inProject = useMemo(() => allRows.filter((r) => r.project === task.project), [allRows, task.project]);
 
-  function edit(input: EditInput, before: EditInput, label: string) {
+  function edit(input: EditInput, before: EditInput | null, label: string) {
     void run(
       { kind: "edit", number: task.number, input },
       { kind: "edit", number: task.number, before, after: input },
       label,
     );
   }
-  const beforeAssignee: EditInput = task.assignee === null ? { unassign: true } : { assignee: task.assignee };
 
-  function commit(value: string) {
-    const name = value.trim();
-    if (name === (task.assignee ?? "")) return;
-    if (name === "") edit({ unassign: true }, beforeAssignee, "Unassign");
-    else edit({ assignee: name }, beforeAssignee, "Assign");
+  function assign(name: string) {
+    const before: EditInput = task.assignee === null ? { unassign: true } : { assignee: task.assignee };
+    if (name === "") edit({ unassign: true }, before, "Unassign");
+    else edit({ assignee: name }, before, "Assign");
+  }
+
+  function setThread(thread: string) {
+    const problem = threadProblem(thread);
+    if (problem === null) edit({ thread }, { thread: task.thread ?? "" }, "Change Thread");
+    else useDeck.setState(failure("The thread couldn't be changed", problem, task.number));
+  }
+
+  /** Writes the list. tsk refuses to add a done task to it, so removing one can't be undone. */
+  function setAfter(after: number[], label: string) {
+    const removesDone = task.after.some((a) => a.done && !after.includes(a.task));
+    edit({ after }, removesDone ? null : { after: current }, label);
   }
 
   return (
-    <span className="assignee">
-      <input
-        className={task.assignee === null ? undefined : "has-clear"}
-        key={task.assignee ?? ""}
-        ref={props.inputRef}
-        aria-label="Assignee"
-        list="assignee-options"
-        defaultValue={task.assignee ?? ""}
-        onBlur={(e) => commit(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit(e.currentTarget.value);
-          else if (e.key === "Escape") {
-            e.stopPropagation();
-            e.currentTarget.value = task.assignee ?? "";
-            e.currentTarget.blur();
-          }
-        }}
-      />
-      <datalist id="assignee-options">
-        {seen.map((a) => (
-          <option key={a} value={a} />
-        ))}
-      </datalist>
-      {task.assignee !== null && (
-        <button
-          type="button"
-          className="field-clear"
-          aria-label="Unassign"
-          onClick={() => edit({ unassign: true }, beforeAssignee, "Unassign")}
-        >
-          <SymbolIcon name="xmark-circle-fill" />
-        </button>
+    <>
+      <dt>Assignee</dt>
+      <dd>
+        <ComboField
+          label="Assignee"
+          value={task.assignee}
+          options={[...new Set(["me", ...valuesOf(allRows, "assignee")])]}
+          clearLabel="Unassign"
+          inputRef={assigneeRef}
+          onCommit={assign}
+        />
+      </dd>
+      <dt>Due</dt>
+      <dd>
+        <DateField
+          label="Due"
+          value={task.due ?? null}
+          clearLabel="Clear Due Date"
+          onCommit={(due) => edit({ due }, { due: task.due ?? "" }, "Change Due Date")}
+        />
+      </dd>
+      <dt>Runs after</dt>
+      <dd>
+        <DependencyPicker
+          links={task.after}
+          choices={allRows.filter((r) => r.number !== task.number)}
+          prefix="pane-after-"
+          onAdd={(n) => setAfter([...current, n], "Add Dependency")}
+          onRemove={(n) => setAfter(current.filter((c) => c !== n), "Remove Dependency")}
+        />
+      </dd>
+      <dt>Thread</dt>
+      {editsThread ? (
+        <dd>
+          <ComboField
+            label="Thread"
+            value={task.thread}
+            options={valuesOf(allRows, "thread")}
+            clearLabel="Clear Thread"
+            onCommit={setThread}
+          />
+        </dd>
+      ) : (
+        <dd className="field-value">{task.thread ?? <span className="muted">None</span>}</dd>
       )}
-    </span>
+      {task.project !== null && (
+        <>
+          <dt>Base branch</dt>
+          <dd>
+            <ComboField
+              label="Base branch"
+              value={task.base}
+              options={valuesOf(inProject, "base")}
+              placeholder="Default branch"
+              clearLabel="Use Default Branch"
+              onCommit={(base) => edit({ base }, { base: task.base ?? "" }, "Change Base Branch")}
+            />
+          </dd>
+        </>
+      )}
+    </>
   );
 }
 
-const AFTER_PREFIX = "pane-after-";
-
-function RunsAfter(props: { task: TaskDetail }) {
-  const { task } = props;
-  const run = useDeck((s) => s.run);
-  const allRows = useDeck((s) => s.allRows);
-  const current = task.after.map((a) => a.task);
-  const choices = allRows.filter((r) => r.number !== task.number && !current.includes(r.number));
-
-  /** Writes the list. tsk refuses to add a done task to it, so removing one can't be undone. */
-  function write(after: number[], label: string) {
-    const removesDone = task.after.some((a) => a.done && !after.includes(a.task));
-    void run(
-      { kind: "edit", number: task.number, input: { after } },
-      { kind: "edit", number: task.number, before: removesDone ? null : { after: current }, after: { after } },
-      label,
-    );
-  }
-
-  usePullDownChoice((id) => {
-    if (!id.startsWith(AFTER_PREFIX)) return;
-    const number = Number(id.slice(AFTER_PREFIX.length));
-    if (choices.some((r) => r.number === number)) write([...current, number], "Add Dependency");
-  });
-
-  return (
-    <div role="group" aria-label="Runs after" className="runs-after">
-      {task.after.map((link) => (
-        <button
-          key={link.task}
-          type="button"
-          className={link.done ? "chip is-done" : "chip"}
-          aria-label={`Remove T${link.task}`}
-          onClick={() => write(current.filter((n) => n !== link.task), "Remove Dependency")}
-        >
-          T{link.task} <SymbolIcon name="xmark" />
-        </button>
-      ))}
-      <PullDown
-        label={task.after.length === 0 ? "Add Runs After" : "Add Dependency…"}
-        text={task.after.length === 0 ? "Add…" : undefined}
-        symbol="plus-small"
-        items={choices.map((r) => ({ id: `${AFTER_PREFIX}${r.number}`, title: `T${r.number} ${r.title}` }))}
-      />
-    </div>
-  );
+/** Whether the task has an agent's worktree that is not cleaned up. */
+function hasWorktree(task: TaskDetail): boolean {
+  const { dispatch } = task;
+  return typeof dispatch === "object" && dispatch !== null && !(dispatch as { cleaned?: boolean }).cleaned;
 }
 
 function Activity(props: { task: TaskDetail }) {
@@ -477,6 +475,7 @@ export function TaskPane() {
   const threadRef = useRef<HTMLElement>(null);
   const focus = useDeck((s) => s.focus);
   const modalOpen = useDeck((s) => s.modalOpen);
+  const hasArtifacts = useDeck((s) => hasFeature(s.tsk, "artifacts"));
 
   // The pane control that held the keyboard when a card opened; closing the card hands it back.
   const cardOpener = useRef<HTMLElement | null>(null);
@@ -647,6 +646,9 @@ export function TaskPane() {
       case "pane-review":
         openCard("review");
         break;
+      case "pane-done-clean":
+        change({ kind: "done", clean: true }, "Mark Done and Clean Up");
+        break;
       case "pane-start-quiet":
         change(START_QUIET, "Start");
         break;
@@ -683,6 +685,7 @@ export function TaskPane() {
     { id: "pane-block", title: "Block…" },
     { id: "pane-review", title: "Request Review…" },
     { id: "pane-assign", title: "Assign…" },
+    ...(hasWorktree(task) ? [{ id: "pane-done-clean", title: "Mark Done and Clean Up Worktree" }] : []),
     ...(task.assignee !== null ? [{ id: "pane-start-quiet", title: "Start Without Launching Agent" }] : []),
     { id: PULL_DOWN_SEPARATOR, title: "" },
     { id: "pane-archive", title: "Archive" },
@@ -795,25 +798,7 @@ export function TaskPane() {
           <PullDown label="Actions" title="More" symbol="ellipsis-circle" items={statusActions} />
           {offerRefusal()}
         </dd>
-        <dt>Assignee</dt>
-        <dd>
-          <Assignee task={task} inputRef={assigneeRef} />
-        </dd>
-        <dt>Runs after</dt>
-        <dd>
-          <RunsAfter task={task} />
-        </dd>
-        <dt>Thread</dt>
-        <dd className="field-value">
-          {task.thread === null ? (
-            <span className="muted">None</span>
-          ) : (
-            <>
-              <SymbolIcon name="number" />
-              {task.thread}
-            </>
-          )}
-        </dd>
+        <EditFields task={task} assigneeRef={assigneeRef} />
         <dt>Project</dt>
         <dd className="field-value">
           <SymbolIcon name="folder" />
@@ -873,6 +858,7 @@ export function TaskPane() {
       )}
 
       <Steps task={task} keymap={keymap} />
+      {hasArtifacts && <Artifacts task={task} />}
       <Activity task={task} />
 
       <footer className="pane-actions">

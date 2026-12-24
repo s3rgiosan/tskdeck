@@ -93,13 +93,14 @@ function List(props: {
   );
 }
 
-/** Done tasks of the current scope, with archived tasks in their own group. */
+/** Done tasks of the current scope, with archived tasks and any deleted tasks in groups of their own. */
 export function DoneDrawer(props: { onClose: () => void }) {
   const { onClose } = props;
   const scope = useDeck((s) => s.scope);
   const run = useDeck((s) => s.run);
   const [done, setDone] = useState<TaskRow[]>([]);
   const [archived, setArchived] = useState<TaskRow[]>([]);
+  const [deleted, setDeleted] = useState<TaskRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Counts the requests so only the newest listing is applied; unmounting retires the last one.
@@ -110,13 +111,15 @@ export function DoneDrawer(props: { onClose: () => void }) {
     latest.current += 1;
     const request = latest.current;
     try {
-      const [d, a] = await Promise.all([
+      const [d, a, x] = await Promise.all([
         api.listScope(scope, { shelf: "done", group: "none", sort: "recent" }),
         api.listScope(scope, { shelf: "archived", group: "none", sort: "recent" }),
+        api.listScope(scope, { shelf: "deleted", group: "none", sort: "recent" }),
       ]);
       if (!mounted.current || request !== latest.current) return;
       setDone(d);
       setArchived(a);
+      setDeleted(x);
       setError(null);
     } catch (e) {
       if (!mounted.current || request !== latest.current) return;
@@ -138,10 +141,16 @@ export function DoneDrawer(props: { onClose: () => void }) {
   async function restore(row: TaskRow) {
     const { number, project } = row;
     if (archivedWithProject(row) && project !== null) {
-      await run({ kind: "restoreProject", number, path: project }, { kind: "restoreProject", number }, "Restore Project");
+      const change = { kind: "project" as const, number, path: project, archived: false };
+      await run(change, change, "Restore Project");
     } else {
       await run({ kind: "archive", number, archived: false }, { kind: "archive", number, archived: false }, "Restore");
     }
+    await load();
+  }
+
+  async function undelete({ number }: TaskRow) {
+    await run({ kind: "undelete", number }, { kind: "undelete", number }, "Restore");
     await load();
   }
 
@@ -162,6 +171,7 @@ export function DoneDrawer(props: { onClose: () => void }) {
       )}
       <List title="Done" rows={done} heading={false} />
       <List title="Archived" rows={archived} onRestore={(r) => void restore(r)} />
+      {deleted.length > 0 && <List title="Deleted" rows={deleted} onRestore={(r) => void undelete(r)} />}
     </aside>
   );
 }

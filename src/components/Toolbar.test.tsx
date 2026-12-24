@@ -36,6 +36,7 @@ describe("Toolbar pop-ups", () => {
       "Sort by Thread",
       "Sort by Title",
       "Sort by Assignee",
+      "Sort by Due Date",
     ]);
   });
 

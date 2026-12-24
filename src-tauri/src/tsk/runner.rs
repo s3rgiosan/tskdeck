@@ -15,6 +15,9 @@ use serde::de::DeserializeOwned;
 /// How long a `tsk` command may run before it is killed.
 const RUN_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The same limit for a command that can create or remove a worktree, or launch an agent.
+const SLOW_TIMEOUT: Duration = Duration::from_secs(11 * 60);
+
 /// How long to keep reading output after `tsk` exits, for when a process it started
 /// still holds the pipes.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
@@ -130,6 +133,11 @@ pub struct Tsk {
 impl Tsk {
     pub fn run(&self, args: &[String]) -> Result<String, TskError> {
         self.run_within(args, RUN_TIMEOUT)
+    }
+
+    /// Runs a command that can create or remove a worktree, or launch an agent.
+    pub fn run_slow(&self, args: &[String]) -> Result<String, TskError> {
+        self.run_within(args, SLOW_TIMEOUT)
     }
 
     /// Runs `tsk` and kills it when it has not exited within `timeout`. The run

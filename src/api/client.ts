@@ -2,14 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { message } from "@tauri-apps/plugin-dialog";
+import { ask, message } from "@tauri-apps/plugin-dialog";
 import type {
+  Captured,
   CaptureInput,
   CheckMark,
   EditInput,
   Group,
   ListOptions,
   Scope,
+  SetChange,
   Settings,
   Sort,
   StatusChange,
@@ -29,7 +31,7 @@ export const api = {
   listScope: (scope: Scope, options: ListOptions) =>
     invoke<TaskRow[]>("list_scope", { scope, options }),
   getTask: (number: number) => invoke<TaskDetail>("get_task", { number }),
-  capture: (input: CaptureInput) => invoke<number>("capture", { input }),
+  capture: (input: CaptureInput) => invoke<Captured>("capture", { input }),
   setStatus: (number: number, change: StatusChange) =>
     invoke<StatusOutcome>("set_status", { number, change }),
   editTask: (number: number, input: EditInput) => invoke<void>("edit_task", { number, input }),
@@ -44,8 +46,19 @@ export const api = {
   /** Shows the project at `path` under `title`, or under its folder name when `title` is null. */
   setProjectTitle: (path: string, title: string | null) =>
     invoke<void>("set_project_title", { path, title }),
-  /** Brings the archived project at `path` back, with each task that was not archived on its own. */
-  unarchiveProject: (path: string) => invoke<void>("unarchive_project", { path }),
+  /** Archives the project at `path`, or brings it back with each task that was not archived on its own. */
+  setProjectArchived: (path: string, archived: boolean) =>
+    invoke<void>("set_project_archived", { path, archived }),
+  /** Writes one change to every task of `numbers` in one save, or to none of them. */
+  writeSet: (numbers: number[], change: SetChange) =>
+    invoke<StatusOutcome>("write_set", { numbers, change }),
+  /** Puts a deleted task back on the board. */
+  undeleteTask: (number: number) => invoke<void>("undelete_task", { number }),
+  addArtifact: (number: number, target: string, label: string | null) =>
+    invoke<void>("add_artifact", { number, target, label }),
+  removeArtifact: (number: number, target: string) => invoke<void>("remove_artifact", { number, target }),
+  /** Opens an artifact of the task, a web link or a file, with its default app. Rejects with a plain string, not a TskError. */
+  openArtifact: (number: number, target: string) => invoke<void>("open_artifact", { number, target }),
   // Rejects with a plain string, not a TskError.
   getSettings: () => invoke<Settings>("get_settings"),
   // Rejects with a plain string, not a TskError.
@@ -172,6 +185,11 @@ export async function setWindowHeight(height: number): Promise<void> {
  */
 export async function showAlert(title: string, text: string): Promise<void> {
   await message(text, { title, kind: "info" });
+}
+
+/** Asks in a native alert whether to open something; resolves to true for Open. Rejects outside a Tauri window. */
+export function askToOpen(title: string, text: string): Promise<boolean> {
+  return ask(text, { title, kind: "warning", okLabel: "Open", cancelLabel: "Cancel" });
 }
 
 /** Rejects outside a Tauri window. */

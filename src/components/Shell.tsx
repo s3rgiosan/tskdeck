@@ -108,6 +108,20 @@ function targetAssign(name: string) {
   void useDeck.getState().runBulk(cmds, changes, "Assign").then(finishBulk);
 }
 
+/** Archives a project, and leaves its board and its open task. */
+async function archiveProject(path: string) {
+  const { allRows, run } = useDeck.getState();
+  const member = allRows.find((r) => r.project === path);
+  if (!member) return;
+  const change = { kind: "project" as const, number: member.number, path, archived: true };
+  const written = await run(change, change, "Archive Project");
+  if (!written) return;
+  const { scope, detail, lastProject, close, selectScope } = useDeck.getState();
+  if (lastProject?.kind === "project" && lastProject.path === path) useDeck.setState({ lastProject: null });
+  if (detail?.project === path) close();
+  if (scope.kind === "project" && scope.path === path) await selectScope({ kind: "desk" });
+}
+
 /** Opens the cursor task with its block or review card ready. */
 function openWithCard(card: "block" | "review") {
   const [target] = useDeck.getState().marks.length > 0 ? [] : targetRows();
@@ -395,6 +409,8 @@ export function Shell() {
       const { scope, options } = state();
       void state().setOptions({ sort: cycle(sortChoices(scope), options.sort) });
     },
+    "group.fold": onBoard(() => state().foldCursorGroup()),
+    "group.unfoldAll": onBoard(() => state().unfoldAll()),
   };
 
   // Palette actions run from the board, so they act on the open task or the cursor task wherever the palette was opened.
@@ -457,7 +473,7 @@ export function Shell() {
 
   return (
     <div className={sidebarHidden ? "shell is-sidebar-hidden" : "shell"} style={widths}>
-      {!sidebarHidden && <Sidebar onRename={rename} />}
+      {!sidebarHidden && <Sidebar onRename={rename} onArchive={(path) => void archiveProject(path)} />}
       {!sidebarHidden && (
         <Splitter
           label="Resize Sidebar"

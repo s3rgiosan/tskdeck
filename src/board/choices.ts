@@ -1,7 +1,7 @@
 import type { Group, Scope, Sort } from "../api/types";
 
 const GROUPS: Group[] = ["none", "project", "thread", "assignee"];
-const SORTS: Sort[] = ["recent", "project", "thread", "title", "assignee"];
+const SORTS: Sort[] = ["recent", "project", "thread", "title", "assignee", "due"];
 
 /** The label each grouping and sorting choice shows; the value passed to tsk stays the key. */
 export const CHOICE_LABELS: Record<Group | Sort, string> = {
@@ -11,6 +11,7 @@ export const CHOICE_LABELS: Record<Group | Sort, string> = {
   assignee: "Assignee",
   recent: "Most Recent",
   title: "Title",
+  due: "Due Date",
 };
 
 /** Dimension the scope already fixes, which grouping and sorting then omit. */

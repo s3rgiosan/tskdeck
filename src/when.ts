@@ -43,6 +43,23 @@ export function formatWhen(at: Date, now: Date = new Date(), locale?: string | s
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }).format(at);
 }
 
+/** The day a due date names, at its start in local time. */
+function dayOf(due: string): Date {
+  const [year, month, day] = due.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** A due day such as `2030-01-02` in words: "Due Today", "Due Tomorrow", "Due Jan 2" or "Overdue Jan 2". */
+export function formatDue(due: string, now: Date = new Date(), locale?: string | string[]): string {
+  const day = dayOf(due);
+  const days = daysBefore(day, now);
+  if (days === 0) return "Due Today";
+  if (days === -1) return "Due Tomorrow";
+  const year = day.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year }).format(day);
+  return `${days > 0 ? "Overdue" : "Due"} ${date}`;
+}
+
 /** The moment a tsk timestamp names. */
 export function dateOf(at: Timestamp): Date {
   return new Date(at[0] * 1000);

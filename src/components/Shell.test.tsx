@@ -39,6 +39,7 @@ vi.mock("../api/client", async (importOriginal) => {
       reply: vi.fn(),
       setArchived: vi.fn(),
       setProjectTitle: vi.fn(),
+      setProjectArchived: vi.fn(),
       getSettings: vi.fn(),
       saveSettings: vi.fn(),
       relocateTsk: vi.fn(),
@@ -797,7 +798,7 @@ describe("menu bar state", () => {
           group: "none",
           sort: "recent",
           groups: ["none", "thread", "assignee"],
-          sorts: ["recent", "thread", "title", "assignee"],
+          sorts: ["recent", "thread", "title", "assignee", "due"],
         }),
       ),
     );
@@ -1055,6 +1056,26 @@ describe("notice", () => {
 describe("project names", () => {
   const path = "/home/test/a/wordpress/wp-content";
 
+  it("archives a project from its context menu, and leaves its board and its open task", async () => {
+    const task = row({ number: 3, status: "started", project: path });
+    await mountWith([task]);
+    await act(async () => {
+      await useDeck.getState().selectScope({ kind: "project", path });
+      useDeck.setState({ openTask: 3, detail: detail(task) });
+    });
+    vi.mocked(api.setProjectArchived).mockImplementation(async () => {
+      vi.mocked(api.listScope).mockResolvedValue([]);
+    });
+    const sidebar = screen.getByRole("navigation", { name: "Views" });
+    fireEvent.contextMenu(within(sidebar).getByText("wp-content"));
+    await act(async () => subscriber(onMenu)("pane-archive-project"));
+    expect(api.setProjectArchived).toHaveBeenCalledWith(path, true);
+    await vi.waitFor(() => expect(useDeck.getState().scope).toEqual({ kind: "desk" }));
+    expect(useDeck.getState().openTask).toBeNull();
+    expect(useDeck.getState().lastProject).toBeNull();
+    expect(useDeck.getState().error).toBeNull();
+  });
+
   it("renames a project from its context menu in the sidebar", async () => {
     await mountWith([row({ number: 3, status: "started", project: path })]);
     vi.mocked(api.setProjectTitle).mockImplementation(async () => {
@@ -1063,7 +1084,10 @@ describe("project names", () => {
     const sidebar = screen.getByRole("navigation", { name: "Views" });
     fireEvent.contextMenu(within(sidebar).getByText("wp-content"));
     expect(showPullDown).toHaveBeenCalledWith(
-      [{ id: "pane-rename-project", title: "Rename…" }],
+      [
+        { id: "pane-rename-project", title: "Rename…" },
+        { id: "pane-archive-project", title: "Archive" },
+      ],
       expect.any(Number),
       expect.any(Number),
     );

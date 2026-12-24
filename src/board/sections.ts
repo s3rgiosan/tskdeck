@@ -79,6 +79,28 @@ export function buildBoard(rows: TaskRow[], openNumbers: ReadonlySet<number>, gr
   };
 }
 
+/** The name a folded group is kept under: the grouping, the board section and the group. */
+export function foldKey(grouping: Group, section: keyof BoardModel, group: string): string {
+  return [grouping, section, group].join("/");
+}
+
+/** The key that folds the group of `row` in `section`, or null for a row outside a group. */
+export function foldKeyOf(row: TaskRow, grouping: Group, section: keyof BoardModel): string | null {
+  const group = groupKeyOf(row, grouping);
+  return grouping === "none" || group === null ? null : foldKey(grouping, section, group);
+}
+
+/** The board without the rows of the groups in `folded`. */
+export function unfoldedRows(board: BoardModel, grouping: Group, folded: string[]): BoardModel {
+  if (folded.length === 0) return board;
+  const shown = (section: keyof BoardModel) =>
+    board[section].filter((row) => {
+      const key = foldKeyOf(row, grouping, section);
+      return key === null || !folded.includes(key);
+    });
+  return { needsYou: shown("needsYou"), inMotion: shown("inMotion"), ready: shown("ready"), inbox: shown("inbox") };
+}
+
 /** The number of the task that a stored `on` waits on, or null. */
 function awaitedTask(on: string | undefined): number | null {
   const match = /^task:(\d+)$/.exec(on ?? "");

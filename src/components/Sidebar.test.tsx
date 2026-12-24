@@ -31,7 +31,7 @@ afterEach(cleanup);
 
 describe("Sidebar", () => {
   it("lists projects, threads and assignees with counts", () => {
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     expect(screen.getByText("work/site")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.getByText("launch")).toBeInTheDocument();
@@ -40,7 +40,7 @@ describe("Sidebar", () => {
 
   it("selects a project with the keyboard", async () => {
     const user = userEvent.setup();
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     await user.keyboard("p");
     await user.keyboard("cli");
     await user.keyboard("{Enter}");
@@ -50,7 +50,7 @@ describe("Sidebar", () => {
   it("selects the highlighted item with Enter while the sidebar has focus", async () => {
     const user = userEvent.setup();
     useDeck.setState({ focus: "sidebar" });
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     await user.keyboard("j");
     await user.keyboard("{Enter}");
     expect(selectScope).toHaveBeenCalledTimes(1);
@@ -59,7 +59,7 @@ describe("Sidebar", () => {
 
   it("activates a focused item with Enter and with a click", async () => {
     const user = userEvent.setup();
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     const item = screen.getByText("ana").closest("[role=option]") as HTMLElement;
     item.focus();
     await user.keyboard("{Enter}");
@@ -71,7 +71,7 @@ describe("Sidebar", () => {
   it("puts DOM focus on the sidebar list and points it at the highlighted item", async () => {
     const user = userEvent.setup();
     useDeck.setState({ focus: "sidebar" });
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     const views = screen.getByRole("listbox", { name: "Views" });
     await vi.waitFor(() => expect(views).toHaveFocus());
     const desk = within(views).getAllByRole("option")[0];
@@ -92,7 +92,7 @@ describe("Sidebar", () => {
     const listen = (e: KeyboardEvent) => e.key === "Escape" && reached();
     window.addEventListener("keydown", listen);
     try {
-      render(<Sidebar onRename={() => {}} />);
+      render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
       await user.keyboard("p");
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("textbox", { name: "Filter projects" })).not.toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("Sidebar", () => {
 
   it("does nothing on Enter when the filter matches nothing", async () => {
     const user = userEvent.setup();
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     await user.keyboard("t");
     await user.keyboard("zzz{Enter}");
     expect(selectScope).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe("Sidebar", () => {
 
   it("keeps the highlight within the filtered section", async () => {
     const user = userEvent.setup();
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     await user.keyboard("t");
     await user.keyboard("lau{ArrowDown}{ArrowDown}{Enter}");
     expect(selectScope).toHaveBeenCalledWith({ kind: "thread", name: "launch" });
@@ -122,20 +122,27 @@ describe("Sidebar", () => {
     const user = userEvent.setup();
     vi.mocked(showPullDown).mockResolvedValue();
     useDeck.setState({ focus: "sidebar" });
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     await user.keyboard("jj");
     const projects = screen.getByRole("listbox", { name: "Projects" });
     await vi.waitFor(() => expect(projects).toHaveFocus());
     const item = within(projects).getAllByRole("option")[0];
     item.getBoundingClientRect = () => ({ left: 12, bottom: 80, top: 60, right: 100, width: 88, height: 20, x: 12, y: 60, toJSON: () => ({}) });
     fireEvent.contextMenu(projects);
-    expect(showPullDown).toHaveBeenCalledWith([{ id: "pane-rename-project", title: "Rename…" }], 12, 80);
+    expect(showPullDown).toHaveBeenCalledWith(
+      [
+        { id: "pane-rename-project", title: "Rename…" },
+        { id: "pane-archive-project", title: "Archive" },
+      ],
+      12,
+      80,
+    );
   });
 
   it("offers no project menu from the keyboard on a view", async () => {
     vi.mocked(showPullDown).mockResolvedValue();
     useDeck.setState({ focus: "sidebar" });
-    render(<Sidebar onRename={() => {}} />);
+    render(<Sidebar onRename={() => {}} onArchive={() => {}} />);
     const views = screen.getByRole("listbox", { name: "Views" });
     await vi.waitFor(() => expect(views).toHaveFocus());
     fireEvent.contextMenu(views);

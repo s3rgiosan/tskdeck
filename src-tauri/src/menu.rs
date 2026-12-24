@@ -144,12 +144,13 @@ pub const GROUP_ITEMS: [(&str, &str); 4] = [
 ];
 
 /// The Sort By choices: the value tsk takes and the title.
-pub const SORT_ITEMS: [(&str, &str); 5] = [
+pub const SORT_ITEMS: [(&str, &str); 6] = [
     ("recent", "Most Recent"),
     ("project", "Project"),
     ("thread", "Thread"),
     ("title", "Title"),
     ("assignee", "Assignee"),
+    ("due", "Due Date"),
 ];
 
 /// Key equivalents the menu bar starts with, matching the keymap's macOS defaults. The page
@@ -835,6 +836,7 @@ mod tests {
             "group-assignee",
             "sort-recent",
             "sort-title",
+            "sort-due",
             "pane-block",
         ] {
             assert_eq!(route(id, None), Some(Route::Window(MAIN.into())), "{id}");

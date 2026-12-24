@@ -126,3 +126,35 @@ describe("inverseOf", () => {
     expect(inverseOf({ kind: "reply", number: 5 })).toBeNull();
   });
 });
+
+describe("inverse of artifact, project and cleanup changes", () => {
+  const link = { target: "https://example.test", label: "L", by: "you", at: [1, 0] as [number, number] };
+  const add = { kind: "add" as const, target: link.target, label: "New" };
+  it("removes an added artifact and puts a removed one back", () => {
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: null })).toEqual({
+      kind: "artifact",
+      number: 1,
+      op: { kind: "remove", target: link.target },
+    });
+    const back = { kind: "artifact", number: 1, op: { kind: "add", target: link.target, label: "L" } };
+    expect(inverseOf({ kind: "artifact", number: 1, op: { kind: "remove", target: link.target }, before: link })).toEqual(back);
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: link })).toEqual(back);
+  });
+  it("has none for a label on an artifact that had no label", () => {
+    expect(inverseOf({ kind: "artifact", number: 1, op: add, before: { ...link, label: null } })).toBeNull();
+  });
+  it("has none for a done that removed the worktree, or a restored task", () => {
+    expect(inverseOf({ kind: "status", number: 1, from: "started", to: "done", cleaned: true })).toBeNull();
+    expect(inverseOf({ kind: "undelete", number: 1 })).toBeNull();
+  });
+  it("has none for the removal of an artifact that someone else added", () => {
+    const op = { kind: "remove" as const, target: link.target };
+    expect(inverseOf({ kind: "artifact", number: 1, op, before: { ...link, by: "claude" } })).toBeNull();
+  });
+  it("takes attached artifacts off after the status is back", () => {
+    const change = { kind: "status" as const, number: 1, from: "started" as const, to: "blocked" as const, attached: ["/tmp/a"] };
+    const changes = withOutcome(change, { launched: false, note: null, released: [] });
+    expect(changes.map((c) => inverseOf(c)?.kind)).toEqual(["artifact", "status"]);
+    expect(inverseOf(changes[0])).toEqual({ kind: "artifact", number: 1, op: { kind: "remove", target: "/tmp/a" } });
+  });
+});

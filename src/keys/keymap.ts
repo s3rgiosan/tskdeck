@@ -24,6 +24,8 @@ export const DEFAULT_KEYMAP: Keymap = {
   "drawer.done": ["d", "mod+shift+d"],
   group: ["g"],
   sort: ["s"],
+  "group.fold": ["z"],
+  "group.unfoldAll": ["shift+z"],
   "view.desk": ["1"],
   "view.lastProject": ["2"],
   "view.all": ["3"],
@@ -207,8 +209,8 @@ export function conflictsFor(keymap: Keymap, action: ActionId, binding: string, 
   });
 }
 
-/** Input types that take typed text. An input with no or an unknown type is a text input. */
-const TEXT_INPUT_TYPES = ["text", "search", "email", "url", "tel", "password", "number"];
+/** Input types that take typed text or digits. An input with no or an unknown type is a text input. */
+const TEXT_INPUT_TYPES = ["text", "date", "search", "email", "url", "tel", "password", "number"];
 
 export function isTextTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

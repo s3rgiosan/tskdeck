@@ -6,16 +6,19 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::settings::{self, Settings};
 use crate::tsk::args::{
-    self, CaptureInput, CheckMark, EditInput, ListOptions, Scope, StatusChange, StepOp,
+    self, CaptureInput, CheckMark, EditInput, ListOptions, Scope, SetChange, StatusChange, StepOp,
 };
+use crate::tsk::artifact::{self, Target};
 use crate::tsk::locate;
-use crate::tsk::model::{AddResult, TaskDetail, TaskRow};
+use crate::tsk::model::{TaskDetail, TaskRow};
 use crate::tsk::outcome::{StatusOutcome, parse_status_outcome};
 use crate::tsk::runner::{Tsk, TskError};
-use crate::tsk::version::{MIN_TSK, parse_version};
+use crate::tsk::version::{MIN_TSK, installed_version};
+use crate::tsk::write::{self, Captured};
 use crate::updates::{UPDATE_PROGRESS_EVENT, UpdateInfo, UpdateManager};
 use crate::watch::StoreWatcher;
 
@@ -112,10 +115,7 @@ where
 #[tauri::command]
 pub async fn tsk_info(state: State<'_, AppState>) -> Result<TskInfo, TskError> {
     with_tsk(&state, |tsk| {
-        let output = tsk.run(&["--version".to_string()])?;
-        let parsed = parse_version(&output).ok_or_else(|| TskError::Parse {
-            message: format!("unrecognised version output: {}", output.trim()),
-        })?;
+        let parsed = installed_version(&tsk)?;
         Ok(TskInfo {
             path: tsk.bin.to_string_lossy().into_owned(),
             version: format!("{}.{}.{}", parsed.0, parsed.1, parsed.2),
@@ -150,12 +150,11 @@ pub async fn get_task(state: State<'_, AppState>, number: u64) -> Result<TaskDet
 }
 
 #[tauri::command]
-pub async fn capture(state: State<'_, AppState>, input: CaptureInput) -> Result<u64, TskError> {
-    with_tsk(&state, move |tsk| {
-        let added: AddResult = tsk.json(&args::add_args(&input))?;
-        Ok(added.number)
-    })
-    .await
+pub async fn capture(
+    state: State<'_, AppState>,
+    input: CaptureInput,
+) -> Result<Captured, TskError> {
+    with_tsk(&state, move |tsk| write::capture(&tsk, &input)).await
 }
 
 #[tauri::command]
@@ -164,11 +163,77 @@ pub async fn set_status(
     number: u64,
     change: StatusChange,
 ) -> Result<StatusOutcome, TskError> {
+    with_tsk(&state, move |tsk| write::set_status(&tsk, number, &change)).await
+}
+
+/// Writes one change to every task of `numbers` in one save, or to none of them.
+#[tauri::command]
+pub async fn write_set(
+    state: State<'_, AppState>,
+    numbers: Vec<u64>,
+    change: SetChange,
+) -> Result<StatusOutcome, TskError> {
     with_tsk(&state, move |tsk| {
-        tsk.run(&args::status_args(number, &change))
-            .map(|stdout| parse_status_outcome(&stdout))
+        let stdout = tsk.run_slow(&args::set_args(&numbers, &change))?;
+        Ok(match change {
+            SetChange::Status { .. } => parse_status_outcome(&stdout),
+            _ => StatusOutcome::default(),
+        })
     })
     .await
+}
+
+/// Puts a deleted task back on the board.
+#[tauri::command]
+pub async fn undelete_task(state: State<'_, AppState>, number: u64) -> Result<(), TskError> {
+    with_tsk(&state, move |tsk| write::undelete(&tsk, number)).await
+}
+
+#[tauri::command]
+pub async fn add_artifact(
+    state: State<'_, AppState>,
+    number: u64,
+    target: String,
+    label: Option<String>,
+) -> Result<(), TskError> {
+    with_tsk(&state, move |tsk| {
+        write::add_artifact(&tsk, number, &target, label.as_deref())
+    })
+    .await
+}
+
+/// Removes the artifact with this `target` from the task.
+#[tauri::command]
+pub async fn remove_artifact(
+    state: State<'_, AppState>,
+    number: u64,
+    target: String,
+) -> Result<(), TskError> {
+    with_tsk(&state, move |tsk| {
+        write::remove_artifact(&tsk, number, &target)
+    })
+    .await
+}
+
+/// Opens an artifact of the task with its default app: a web link, or a file that exists.
+#[tauri::command]
+pub async fn open_artifact(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    number: u64,
+    target: String,
+) -> Result<(), String> {
+    let attached = target.clone();
+    with_tsk(&state, move |tsk| {
+        write::require_artifact(&tsk, number, &attached)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match artifact::parse(&target)? {
+        Target::Link(url) => app.opener().open_url(url, None::<&str>),
+        Target::File(path) => app.opener().open_path(path, None::<&str>),
+    }
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -239,11 +304,17 @@ pub async fn set_project_title(
     .await
 }
 
-/// Brings the archived project at `path` back, with every task that was not archived on its own.
+/// Archives the project at `path` with its tasks, or brings it back with every task that was not
+/// archived on its own.
 #[tauri::command]
-pub async fn unarchive_project(state: State<'_, AppState>, path: String) -> Result<(), TskError> {
+pub async fn set_project_archived(
+    state: State<'_, AppState>,
+    path: String,
+    archived: bool,
+) -> Result<(), TskError> {
     with_tsk(&state, move |tsk| {
-        tsk.run(&args::project_unarchive_args(&path)).map(drop)
+        tsk.run(&args::project_archive_args(&path, archived))
+            .map(drop)
     })
     .await
 }
