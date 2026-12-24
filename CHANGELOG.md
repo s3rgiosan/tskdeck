@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - When tsk starts a task but launches no agent, or can't deliver an answer or feedback to the agent, tskdeck shows the reason in the open task, or at the foot of the board.
+- When Mark Done releases another task but tsk can't start that task or launch its agent, tskdeck shows the reason.
 - When the agent of an answered or sent-back task is gone, the task pane offers Relaunch.
 - Board rows show how many steps are done, the due day, and one line of what a blocked task or a review says.
 - The task pane edits the due day, the thread and the base branch of a task. Editing the thread needs tsk 0.14.1 or later.

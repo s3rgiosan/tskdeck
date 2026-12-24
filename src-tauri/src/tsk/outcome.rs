@@ -43,8 +43,7 @@ pub fn parse_status_outcome(stdout: &str) -> StatusOutcome {
             }
         } else {
             let released = parse_released(line);
-            let incomplete = line.contains("no launch: ") || line.contains(" gone, not relaunched");
-            if !released.is_empty() && incomplete {
+            if UNFINISHED_RELEASES.iter().any(|text| line.contains(text)) {
                 outcome.note = Some(line.to_string());
             }
             outcome.released.extend(released);
@@ -53,25 +52,41 @@ pub fn parse_status_outcome(stdout: &str) -> StatusOutcome {
     outcome
 }
 
-/// The started tasks in a line such as `T2 started · T3 dispatched to @bot · T1 done`.
+/// What tsk says of a task that a completion released, when its start or its launch was not completed.
+const UNFINISHED_RELEASES: [&str; 8] = [
+    "no launch: ",
+    " gone, not relaunched",
+    " back to ready: ",
+    " stays ready: ",
+    " waits: ",
+    " not launched: ",
+    " is started but no agent launched",
+    " is running but its record did not save",
+];
+
+/// The started tasks in a line such as `T2 started · T3 dispatched to @bot · T1 done`. A part such as
+/// `@bot is running but its record did not save` is about the task before it.
 fn parse_released(line: &str) -> Vec<Released> {
-    line.split(" · ")
-        .filter_map(|part| {
-            let (task, rest) = part.split_once(' ')?;
-            let number = task.strip_prefix('T')?.parse().ok()?;
-            match rest {
-                "started" => Some(Released {
-                    number,
-                    launched: false,
-                }),
-                _ if rest.starts_with("dispatched to @") => Some(Released {
-                    number,
-                    launched: true,
-                }),
-                _ => None,
+    let mut released: Vec<Released> = Vec::new();
+    for part in line.split(" · ") {
+        if part.starts_with('@') && part.contains(" is running but ") {
+            if let Some(last) = released.last_mut() {
+                last.launched = true;
             }
-        })
-        .collect()
+            continue;
+        }
+        let Some((task, rest)) = part.split_once(' ') else {
+            continue;
+        };
+        let Some(number) = task.strip_prefix('T').and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        let launched = rest.starts_with("dispatched to @");
+        if launched || rest == "started" || rest.starts_with("is started but no agent launched") {
+            released.push(Released { number, launched });
+        }
+    }
+    released
 }
 
 #[cfg(test)]
@@ -139,5 +154,45 @@ mod tests {
             .collect();
         assert_eq!(released, vec![(2, false), (3, true), (4, false)]);
         assert!(outcome.note.unwrap().contains("no launch"));
+    }
+
+    #[test]
+    fn a_released_task_that_could_not_launch_is_reported() {
+        for line in [
+            "T5 back to ready: unknown-base: no branch x · T1 done",
+            "T5 stays ready: a reason · T1 done",
+        ] {
+            let outcome = parse_status_outcome(&format!("status T1 done a\n{line}\n"));
+            assert_eq!(outcome.note.as_deref(), Some(line));
+            assert_eq!(outcome.released, []);
+        }
+    }
+
+    #[test]
+    fn a_released_task_left_started_without_an_agent_is_reported() {
+        let line =
+            "T5 is started but no agent launched; couldn't save it back to ready: full · T1 done";
+        let outcome = parse_status_outcome(&format!("status T1 done a\n{line}\n"));
+        assert_eq!(outcome.note.as_deref(), Some(line));
+        assert_eq!(
+            outcome.released,
+            [Released {
+                number: 5,
+                launched: false
+            }]
+        );
+    }
+
+    #[test]
+    fn an_agent_whose_record_did_not_save_counts_as_launched() {
+        let line = "T4 started · T5 started · @bot is running but its record did not save · worktree /tmp/w · T1 done";
+        let outcome = parse_status_outcome(&format!("status T1 done a\n{line}\n"));
+        assert_eq!(outcome.note.as_deref(), Some(line));
+        let launched: Vec<_> = outcome
+            .released
+            .iter()
+            .map(|r| (r.number, r.launched))
+            .collect();
+        assert_eq!(launched, [(4, false), (5, true)]);
     }
 }
