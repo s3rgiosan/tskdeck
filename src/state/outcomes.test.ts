@@ -260,9 +260,38 @@ describe("folded groups", () => {
     expect(order()).toHaveLength(3);
   });
 
-  it("shows folded rows that match a search", () => {
+  it("shows folded rows that match a search, and keeps the folds as they are", () => {
     useDeck.getState().toggleFold("thread/ready/a");
     useDeck.setState({ query: "example" });
     expect(order()).toContain(1);
+    useDeck.getState().toggleFold("thread/ready/a");
+    expect(useDeck.getState().folded).toEqual(["thread/ready/a"]);
+  });
+
+  it("drops the mark of a folded row when the search that showed it ends", () => {
+    useDeck.getState().toggleFold("thread/ready/a");
+    useDeck.getState().setQuery("example");
+    useDeck.setState({ marks: [1, 2] });
+    useDeck.getState().setQuery("exampl");
+    expect(useDeck.getState().marks).toEqual([1, 2]);
+    useDeck.getState().setQuery("");
+    expect(useDeck.getState().marks).toEqual([2]);
+  });
+
+  it("drops the mark of a row that a refresh moves into a folded group", async () => {
+    useDeck.getState().toggleFold("thread/inMotion/a");
+    useDeck.setState({ marks: [1, 2] });
+    vi.mocked(api.listScope).mockResolvedValue([{ ...board[0], status: "started" }, board[1], board[2]]);
+    await useDeck.getState().refresh();
+    expect(useDeck.getState().marks).toEqual([2]);
+  });
+
+  it("opens the folded group that a new task lands in, and keeps the others folded", async () => {
+    useDeck.getState().toggleFold("thread/ready/b");
+    useDeck.getState().toggleFold("thread/inbox/a");
+    useDeck.setState({ pendingCursor: 3 });
+    await useDeck.getState().refresh();
+    expect(useDeck.getState().folded).toEqual(["thread/ready/b"]);
+    expect(useDeck.getState().cursor).toBe(3);
   });
 });

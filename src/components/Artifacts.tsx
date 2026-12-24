@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, askToOpen, errorMessage } from "../api/client";
 import type { Artifact, TaskDetail } from "../api/types";
 import { failure, useDeck } from "../state/store";
+import { lines } from "./lines";
 import { SymbolIcon } from "./SymbolIcon";
+
+/** The artifacts listed in `text`, one per line, that the task does not have. */
+export function newTargets(task: TaskDetail, text: string): string[] {
+  const had = task.artifacts?.map((a) => a.target) ?? [];
+  return lines(text).filter((target) => !had.includes(target));
+}
 
 function isLink(target: string): boolean {
   return /^https?:\/\//i.test(target);
@@ -14,6 +21,7 @@ export function Artifacts(props: { task: TaskDetail }) {
   const run = useDeck((s) => s.run);
   const [target, setTarget] = useState("");
   const [label, setLabel] = useState("");
+  const adding = useRef(false);
   const artifacts = task.artifacts ?? [];
 
   async function open(artifact: Artifact) {
@@ -32,13 +40,16 @@ export function Artifacts(props: { task: TaskDetail }) {
 
   async function add() {
     const op = { kind: "add" as const, target: target.trim(), label: label.trim() || null };
-    if (op.target === "") return;
+    if (op.target === "" || adding.current) return;
     const before = artifacts.find((a) => a.target === op.target) ?? null;
-    const written = await run(
+    const unchanged = before !== null && (op.label === null || op.label === before.label);
+    adding.current = true;
+    const written = unchanged || (await run(
       { kind: "artifact", number: task.number, op },
       { kind: "artifact", number: task.number, op, before },
       "Add Artifact",
-    );
+    ));
+    adding.current = false;
     if (!written) return;
     setTarget("");
     setLabel("");

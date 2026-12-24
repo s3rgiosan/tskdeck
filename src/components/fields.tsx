@@ -46,7 +46,14 @@ function SavingInput(props: FieldProps & Pick<React.ComponentProps<"input">, "ty
         }}
       />
       {value !== null && (
-        <button type="button" className="field-clear" aria-label={clearLabel} onClick={() => onCommit("")}>
+        <button
+          type="button"
+          className="field-clear"
+          aria-label={clearLabel}
+          // The field keeps the focus, so text typed before the click is dropped and never saved.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onCommit("")}
+        >
           <SymbolIcon name="xmark-circle-fill" />
         </button>
       )}

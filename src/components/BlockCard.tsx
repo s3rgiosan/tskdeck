@@ -4,6 +4,7 @@ import { inputToOn, onToInput } from "../board/waits";
 import type { WaitsKind } from "../board/waits";
 import { hasFeature } from "../board/features";
 import { useDeck } from "../state/store";
+import { newTargets } from "./Artifacts";
 import { fieldValue, lines, listValue } from "./lines";
 import { PopUp } from "./PopUp";
 
@@ -100,7 +101,7 @@ export function BlockCard(props: { task: TaskDetail; onClose: () => void }) {
     };
     const written = await run(
       { kind: "status", number: task.number, change },
-      { kind: "status", number: task.number, from: task.status, to: "blocked" },
+      { kind: "status", number: task.number, from: task.status, to: "blocked", attached: newTargets(task, artifacts) },
       "Block",
     );
     if (written) props.onClose();

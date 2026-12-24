@@ -500,7 +500,7 @@ export function TaskPane() {
     if (!inTask) return;
     void run(
       { kind: "status", number: task.number, change: cmd },
-      { kind: "status", number: task.number, from: task.status, to: statusAfter(cmd), cleaned: cmd.kind === "done" && cmd.clean },
+      { kind: "status", number: task.number, from: task.status, to: statusAfter(cmd) },
       label,
     );
   }

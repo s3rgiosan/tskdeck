@@ -1072,6 +1072,7 @@ describe("project names", () => {
     expect(api.setProjectArchived).toHaveBeenCalledWith(path, true);
     await vi.waitFor(() => expect(useDeck.getState().scope).toEqual({ kind: "desk" }));
     expect(useDeck.getState().openTask).toBeNull();
+    expect(useDeck.getState().lastProject).toBeNull();
     expect(useDeck.getState().error).toBeNull();
   });
 

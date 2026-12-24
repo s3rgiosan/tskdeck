@@ -982,6 +982,26 @@ describe("task fields", () => {
     await vi.waitFor(() => expect(api.editTask).toHaveBeenCalledWith(3, { thread: "launch" }));
   });
 
+  it("can undo the done when tsk kept the worktree", async () => {
+    const choose = listenToMenus();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ note: "worktree not cleaned up: dirty", cleaned: false }));
+    open(detail({ number: 3, status: "started", dispatch: { worktree: "/tmp/w" } } as Partial<TaskDetail>));
+    render(<TaskPane />);
+    await vi.waitFor(() => expect(onMenu).toHaveBeenCalled());
+    await act(async () => choose("pane-done-clean"));
+    await vi.waitFor(() => expect(useDeck.getState().undo).toHaveLength(1));
+    expect(useDeck.getState().irreversible).toBeNull();
+  });
+
+  it("clears a field without saving what was typed before the click", async () => {
+    open(detail({ number: 3, project: "/home/test/a", base: "main" }));
+    render(<TaskPane />);
+    await userEvent.type(screen.getByRole("combobox", { name: "Base branch" }), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Use Default Branch" }));
+    await vi.waitFor(() => expect(api.editTask).toHaveBeenCalled());
+    expect(vi.mocked(api.editTask).mock.calls).toEqual([[3, { base: "" }]]);
+  });
+
   it("shows the thread as text on an earlier tsk", () => {
     useDeck.setState({ tsk: tsk("0.14.0") });
     open(detail({ number: 3, thread: "launch" }));
@@ -1007,7 +1027,7 @@ describe("task fields", () => {
 
   it("marks done and cleans up only while the agent has a worktree", async () => {
     const choose = listenToMenus();
-    vi.mocked(api.setStatus).mockResolvedValue(outcome({ note: "the worktree was not removed" }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome({ cleaned: true }));
     open(detail({ number: 3, status: "started", dispatch: { worktree: "/tmp/w" } } as Partial<TaskDetail>));
     render(<TaskPane />);
     await vi.waitFor(() => expect(onMenu).toHaveBeenCalled());
@@ -1052,6 +1072,13 @@ describe("artifacts", () => {
     await vi.waitFor(() => expect(api.addArtifact).toHaveBeenCalledWith(3, "https://example.test/2", "Preview"));
     await userEvent.click(screen.getByRole("button", { name: "Remove artifact Pull request" }));
     await vi.waitFor(() => expect(api.removeArtifact).toHaveBeenCalledWith(3, "https://example.test/1"));
+  });
+
+  it("adds an artifact once when Return is pressed twice", async () => {
+    render(<TaskPane />);
+    await userEvent.type(screen.getByRole("textbox", { name: "New artifact" }), "/tmp/a{Enter}{Enter}");
+    await vi.waitFor(() => expect(useDeck.getState().undo).toHaveLength(1));
+    expect(api.addArtifact).toHaveBeenCalledTimes(1);
   });
 
   it("aren't shown on an earlier tsk", () => {

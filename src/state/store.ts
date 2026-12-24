@@ -277,6 +277,8 @@ export function foldedNow(state: Pick<DeckState, "folded" | "query">): string[] 
   return state.query.trim() === "" ? state.folded : [];
 }
 
+const SECTIONS = ["needsYou", "inMotion", "ready", "inbox"] as const;
+
 const FOLDED_KEY = "tskdeck.foldedGroups";
 
 function readFolded(): string[] {
@@ -294,6 +296,15 @@ function storeFolded(folded: string[]): void {
   } catch {
     // Without storage the groups open unfolded next time.
   }
+}
+
+/** The folds without those that would hide `row`, so a task that was just added shows on the board. */
+function unfoldedFor(row: TaskRow, folded: string[], grouping: ListOptions["group"]): string[] {
+  const hiding = SECTIONS.map((section) => foldKeyOf(row, grouping, section));
+  if (!folded.some((key) => hiding.includes(key))) return folded;
+  const next = folded.filter((key) => !hiding.includes(key));
+  storeFolded(next);
+  return next;
 }
 
 /** The one change that `cmds` make to different tasks, or null when they differ or tsk takes no set for them. */
@@ -630,20 +641,23 @@ async function readBoard(set: Set_, get: Get_): Promise<void> {
     if (seq !== refreshSeq) return;
     const rows = listedOrder(listed, options, allRows);
     const { cursor, pendingCursor, openTask, query, searchIndex, marks } = get();
+    const pending = rows.find((r) => r.number === pendingCursor);
     // The board as last listed: an optimistic write may already have taken the cursor task off `rows`.
     const before = boardOrder(get(), filterRows(get().listedRows, query, searchIndex));
     const visible = filterRows(rows, query, searchIndex);
-    const after = boardOrder({ allRows, archivedOpen, options, folded: get().folded, query }, visible);
+    const folded = pending ? unfoldedFor(pending, get().folded, options.group) : get().folded;
+    const after = boardOrder({ allRows, archivedOpen, options, folded, query }, visible);
     const captured = pendingCursor !== null && after.some((r) => r.number === pendingCursor);
     set({
       allRows,
       archivedOpen,
       rows,
       listedRows: rows,
+      folded,
       loaded: true,
       cursor: captured ? pendingCursor : keepCursor(cursor, before, after),
       pendingCursor: null,
-      marks: marksIn(marks, visible),
+      marks: marksIn(marks, after),
     });
     const searching = get().query.trim();
     if (searching !== "") void get().ensureSearchIndex();
@@ -960,7 +974,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
 
   setQuery(query) {
     const { rows, searchIndex, marks } = get();
-    set({ query, cursor: null, marks: marksIn(marks, filterRows(rows, query, searchIndex)) });
+    const shown = boardOrder({ ...get(), query }, filterRows(rows, query, searchIndex));
+    set({ query, cursor: null, marks: marksIn(marks, shown) });
     const searching = query.trim();
     if (searching !== "") void get().ensureSearchIndex();
   },
@@ -1000,7 +1015,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
   },
 
   toggleFold(key) {
-    const { folded, cursor, marks } = get();
+    const { folded, cursor, marks, query } = get();
+    if (query.trim() !== "") return;
     const before = boardOrder(get(), get().visibleRows());
     const next = folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key];
     storeFolded(next);
@@ -1012,7 +1028,7 @@ export const useDeck = create<DeckState>()((set, get) => ({
     const { cursor, options, allRows, archivedOpen, query } = get();
     if (cursor === null || query.trim() !== "") return false;
     const board = buildBoard(get().visibleRows(), openNumbersOf(allRows, archivedOpen), options.group);
-    for (const section of ["needsYou", "inMotion", "ready", "inbox"] as const) {
+    for (const section of SECTIONS) {
       const row = board[section].find((r) => r.number === cursor);
       const key = row ? foldKeyOf(row, options.group, section) : null;
       if (key === null || get().folded.includes(key)) continue;

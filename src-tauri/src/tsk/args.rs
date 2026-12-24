@@ -230,30 +230,19 @@ pub fn add_args(input: &CaptureInput, at_once: bool) -> Vec<String> {
     args
 }
 
-/// The commands that give task `number` the steps, the task links and the status of `input`.
-pub fn add_rest_args(number: u64, input: &CaptureInput) -> Vec<Vec<String>> {
-    let mut commands: Vec<Vec<String>> = input
-        .steps
-        .iter()
-        .map(|text| {
-            let text = text.clone();
-            steps_args(number, &StepOp::Add { text, place: None })
-        })
-        .collect();
-    if !input.after.is_empty() {
-        let after = Some(input.after.clone());
-        commands.push(edit_args(
-            number,
-            &EditInput {
-                after,
-                ..EditInput::default()
-            },
-        ));
-    }
-    if input.ready {
-        commands.push(status_args(number, &StatusChange::Ready));
-    }
-    commands
+/// Adds a step to a new task.
+pub fn add_step_args(number: u64, text: &str) -> Vec<String> {
+    let text = text.to_string();
+    steps_args(number, &StepOp::Add { text, place: None })
+}
+
+/// Sets the tasks that a new task runs after.
+pub fn add_after_args(number: u64, after: &[u64]) -> Vec<String> {
+    let input = EditInput {
+        after: Some(after.to_vec()),
+        ..EditInput::default()
+    };
+    edit_args(number, &input)
 }
 
 pub fn status_args(number: u64, change: &StatusChange) -> Vec<String> {
@@ -998,14 +987,8 @@ mod tests {
             add_args(&input, false),
             ["add", "--title=t", "--desk", "--due=2030-01-02", "--json"]
         );
-        assert_eq!(
-            add_rest_args(9, &input),
-            [
-                vec!["steps", "T9", "add", "--", "-a"],
-                vec!["edit", "T9", "--after=T4"],
-                vec!["status", "T9", "ready"]
-            ]
-        );
+        assert_eq!(add_step_args(9, "-a"), ["steps", "T9", "add", "--", "-a"]);
+        assert_eq!(add_after_args(9, &[4]), ["edit", "T9", "--after=T4"]);
     }
 
     #[test]

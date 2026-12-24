@@ -3,6 +3,7 @@ import type { TaskDetail } from "../api/types";
 import { hasFeature } from "../board/features";
 import { useDeck } from "../state/store";
 import { closeOnEscape, WaitsOn } from "./BlockCard";
+import { newTargets } from "./Artifacts";
 import { fieldValue, lines, listValue } from "./lines";
 
 /** Form that sends a task to review. Reviews wait on a person or an agent, never a task. */
@@ -33,7 +34,7 @@ export function ReviewCard(props: { task: TaskDetail; onClose: () => void }) {
     };
     const written = await run(
       { kind: "status", number: task.number, change },
-      { kind: "status", number: task.number, from: task.status, to: "review" },
+      { kind: "status", number: task.number, from: task.status, to: "review", attached: newTargets(task, artifacts) },
       "Request Review",
     );
     if (written) props.onClose();

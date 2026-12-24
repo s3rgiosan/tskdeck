@@ -779,6 +779,16 @@ html.window-inactive :is(.toolbar-title, .toolbar-button, .toolbar-popup select,
   padding: 0 4px;
 }
 
+/* No group folds during a search, so its heading reads as plain text. */
+.group-fold:disabled {
+  color: inherit;
+  opacity: 1;
+}
+
+.group-fold:disabled::before {
+  visibility: hidden;
+}
+
 .group-fold::before,
 .more-options summary::before {
   border: solid currentColor;

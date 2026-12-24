@@ -15,8 +15,19 @@ export type Command =
 export type ArtifactOp = { kind: "add"; target: string; label: string | null } | { kind: "remove"; target: string };
 
 export type Change =
-  /** `launched` is true when the change launched the task's agent, `cleaned` when it removed the worktree. */
-  | { kind: "status"; number: number; from: Status; to: Status; launched?: boolean; cleaned?: boolean }
+  /**
+   * `launched` is true when the change launched the task's agent, `cleaned` when it removed the worktree.
+   * `attached` holds the artifacts that the change put on the task and that it did not have.
+   */
+  | {
+      kind: "status";
+      number: number;
+      from: Status;
+      to: Status;
+      launched?: boolean;
+      cleaned?: boolean;
+      attached?: string[];
+    }
   /** `before` is null when tsk refuses the edit that would restore the earlier values. */
   | { kind: "edit"; number: number; before: EditInput | null; after: EditInput }
   | {
@@ -79,23 +90,34 @@ function inverseStep(change: Extract<Change, { kind: "step" }>): Command | null 
 /**
  * `change` with what tsk reported about it. The tasks that a completion started come first, as changes
  * of their own: undo runs from the last change to the first, so it takes the completion back before it
- * makes them ready again.
+ * makes them ready again. The artifacts that the change attached come next, for the same reason.
  */
 export function withOutcome(change: Change, outcome: StatusOutcome): Change[] {
   if (change.kind !== "status") return [change];
   const released = outcome.released.map(
     ({ number, launched }): Change => ({ kind: "status", number, from: "ready", to: "started", launched }),
   );
-  return [...released, { ...change, launched: outcome.launched }];
+  const { number, attached = [] } = change;
+  const artifacts = attached.map(
+    (target): Change => ({ kind: "artifact", number, op: { kind: "add", target, label: null }, before: null }),
+  );
+  return [...released, ...artifacts, { ...change, launched: outcome.launched, cleaned: outcome.cleaned }];
 }
 
-/** An added artifact goes, and a removed one comes back. A label that replaced none can't be taken off. */
+/** The name tsk records for changes made in tskdeck. */
+const ME = "you";
+
+/**
+ * An added artifact goes, and a removed one comes back. A label that replaced none can't be taken off. An
+ * artifact that someone else added can't come back, because tsk would name the user as the one who added it.
+ */
 function inverseArtifact(change: Extract<Change, { kind: "artifact" }>): Command | null {
   const { number, op, before } = change;
   if (op.kind === "add" && before === null) {
     return { kind: "artifact", number, op: { kind: "remove", target: op.target } };
   }
   if (before === null || (op.kind === "add" && before.label === null)) return null;
+  if (op.kind === "remove" && before.by !== ME) return null;
   return { kind: "artifact", number, op: { kind: "add", target: before.target, label: before.label } };
 }
 

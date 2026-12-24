@@ -116,7 +116,8 @@ async function archiveProject(path: string) {
   const change = { kind: "project" as const, number: member.number, path, archived: true };
   const written = await run(change, change, "Archive Project");
   if (!written) return;
-  const { scope, detail, close, selectScope } = useDeck.getState();
+  const { scope, detail, lastProject, close, selectScope } = useDeck.getState();
+  if (lastProject?.kind === "project" && lastProject.path === path) useDeck.setState({ lastProject: null });
   if (detail?.project === path) close();
   if (scope.kind === "project" && scope.path === path) await selectScope({ kind: "desk" });
 }

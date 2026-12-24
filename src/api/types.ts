@@ -262,6 +262,8 @@ export interface StatusOutcome {
   /** What tsk did not do, such as a launch or a delivery, and why. */
   note: string | null;
   released: Released[];
+  /** Whether tsk removed the worktree of the task's agent. */
+  cleaned?: boolean;
 }
 
 export interface TskInfo {

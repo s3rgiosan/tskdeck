@@ -197,8 +197,7 @@ pub async fn add_artifact(
     label: Option<String>,
 ) -> Result<(), TskError> {
     with_tsk(&state, move |tsk| {
-        tsk.run(&args::artifact_add_args(number, &target, label.as_deref()))
-            .map(drop)
+        write::add_artifact(&tsk, number, &target, label.as_deref())
     })
     .await
 }

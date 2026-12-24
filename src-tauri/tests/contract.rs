@@ -666,6 +666,35 @@ fn contract_deleted_tasks() {
     write::undelete(&tsk, n).unwrap();
     let listed = rows(&tsk, &Scope::All, &live());
     assert!(listed.iter().any(|r| r.number == n));
+    let live = write::undelete(&tsk, n).unwrap_err().to_string();
+    assert!(live.contains("no longer in the trash"), "{live}");
+}
+
+/// Before tsk 0.15.0 the task is there without the refused link, and must not be ready.
+#[test]
+#[ignore]
+fn contract_a_refused_link_keeps_the_task_from_ready() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let first = write::capture(&tsk, &capture("first")).unwrap().number;
+    tsk.run(&status_args(first, &StatusChange::Done { clean: false }))
+        .unwrap();
+    let input = CaptureInput {
+        steps: vec!["bad\tstep".into()],
+        after: vec![first],
+        ready: true,
+        ..capture("second")
+    };
+    let captured = write::capture(&tsk, &input);
+    if installed_version(&tsk).unwrap() >= (0, 15, 0) {
+        assert!(captured.is_err());
+        return;
+    }
+    let captured = captured.unwrap();
+    assert_eq!(detail(&tsk, captured.number).row.status, Status::Open);
+    let left = captured.left.unwrap();
+    assert!(left.contains("bad\tstep"), "{left}");
+    assert!(left.contains("not marked as ready"), "{left}");
 }
 
 #[test]
@@ -695,6 +724,7 @@ fn contract_done_with_nothing_to_clean() {
     let n = write::capture(&tsk, &capture("done")).unwrap().number;
     let outcome = write::set_status(&tsk, n, &StatusChange::Done { clean: true }).unwrap();
     assert_eq!(outcome.note, None);
+    assert!(!outcome.cleaned);
     assert_eq!(detail(&tsk, n).row.status, Status::Done);
 }
 
@@ -705,6 +735,7 @@ fn contract_sets_and_artifacts() {
     let store = tempfile::tempdir().unwrap();
     let tsk = tsk_for(store.path());
     if installed_version(&tsk).unwrap() < (0, 15, 0) {
+        eprintln!("skipped: this tsk has no sets and no artifacts");
         return;
     }
     let a = write::capture(&tsk, &capture("a")).unwrap().number;
@@ -744,6 +775,7 @@ fn contract_sets_and_artifacts() {
         detail(&tsk, a).artifacts[0].label.as_deref(),
         Some("-label")
     );
+    assert!(write::add_artifact(&tsk, a, "--help", None).is_err());
     write::remove_artifact(&tsk, a, link).unwrap();
     assert!(write::remove_artifact(&tsk, a, link).is_err());
     let left: Vec<_> = detail(&tsk, a)

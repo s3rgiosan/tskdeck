@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { showTaskMenu } from "../api/client";
 import type { Group, TaskRow } from "../api/types";
 import type { BoardModel } from "../board/sections";
-import { buildBoard, foldKey, groupKeyOf, openNumbersOf, unfoldedRows } from "../board/sections";
+import { buildBoard, foldKey, foldKeyOf, groupKeyOf, openNumbersOf, unfoldedRows } from "../board/sections";
 import { projectLabelsOf } from "../board/sidebar";
 import { STATUS_LABELS } from "../board/status";
 import { isTextTarget } from "../keys/keymap";
@@ -23,6 +23,7 @@ interface SectionProps {
   groupOf: GroupOf;
   grouping: Group;
   folded: string[];
+  searching: boolean;
   onPick: (row: TaskRow) => void;
   onFold: (key: string) => void;
 }
@@ -30,6 +31,11 @@ interface SectionProps {
 export { STATUS_LABELS };
 
 /** The id of a task's row, which the task list points at as its active descendant. */
+/** The id of the heading that folds `key`. Encoded, because an id in a list of ids has no spaces. */
+function foldId(key: string): string {
+  return `fold-${encodeURIComponent(key)}`;
+}
+
 export function rowId(number: number): string {
   return `task-${number}`;
 }
@@ -165,12 +171,31 @@ function groupsOf(props: SectionProps & { inbox?: TaskRow[] }): RowGroup[] {
   return groups;
 }
 
-/** A group's name, which folds and unfolds its rows. A folded group shows how many tasks it hides. */
-function GroupHeading(props: { title: string; count: number; folded: boolean; onToggle: () => void }) {
-  const { title, count, folded, onToggle } = props;
+/**
+ * A group's name, which folds and unfolds its rows. A folded group shows how many tasks it hides. A search
+ * shows every match, so nothing folds then.
+ */
+function GroupHeading(props: {
+  id: string;
+  label: string;
+  title: string;
+  count: number;
+  folded: boolean;
+  searching: boolean;
+  onToggle: () => void;
+}) {
+  const { id, label, title, count, folded, searching, onToggle } = props;
   return (
-    <h3 className="group-title">
-      <button type="button" className={folded ? "group-fold is-folded" : "group-fold"} aria-expanded={!folded} onClick={onToggle}>
+    <h3 className="group-title" role="presentation">
+      <button
+        type="button"
+        id={id}
+        className={folded ? "group-fold is-folded" : "group-fold"}
+        aria-label={`${label}, ${count} ${count === 1 ? "task" : "tasks"}`}
+        aria-expanded={!folded}
+        disabled={searching}
+        onClick={onToggle}
+      >
         {title}
         {folded && <span className="section-count">{count}</span>}
       </button>
@@ -180,7 +205,7 @@ function GroupHeading(props: { title: string; count: number; folded: boolean; on
 
 /** `inbox` rows follow `rows` in an "Inbox" group. The headings are visual; the groups carry the names. */
 function Section(props: SectionProps & { inbox?: TaskRow[] }) {
-  const { title, rows, inbox = [], cursorNumber, marks, markMode, focused, folded, onPick, onFold } = props;
+  const { title, rows, inbox = [], cursorNumber, marks, markMode, focused, folded, searching, onPick, onFold } = props;
   if (rows.length + inbox.length === 0) return null;
   const isFolded = (group: RowGroup) => group.fold !== null && folded.includes(group.fold);
   return (
@@ -199,6 +224,9 @@ function Section(props: SectionProps & { inbox?: TaskRow[] }) {
           )}
           {group.groupTitle && group.fold !== null && (
             <GroupHeading
+              id={foldId(group.fold)}
+              label={group.label}
+              searching={searching}
               title={group.groupTitle}
               count={group.rows.length}
               folded={isFolded(group)}
@@ -275,7 +303,13 @@ export function Board(props: { onNewTask: () => void }) {
 
   const cursorListed = cursor !== null && order.some((r) => r.number === cursor);
 
-  const shared = { cursorNumber: cursor, marks, markMode, focused: focus === "board", groupOf, grouping, folded, onPick: pick, onFold: toggleFold };
+  const headings = useMemo(() => {
+    const sections = Object.entries(board) as [keyof BoardModel, TaskRow[]][];
+    const keys = sections.flatMap(([section, list]) => list.map((row) => foldKeyOf(row, grouping, section)));
+    return [...new Set(keys.filter((key) => key !== null))].map(foldId).join(" ");
+  }, [board, grouping]);
+
+  const shared = { cursorNumber: cursor, marks, markMode, focused: focus === "board", groupOf, grouping, folded, searching: query.trim() !== "", onPick: pick, onFold: toggleFold };
 
   return (
     <div className="board">
@@ -299,6 +333,8 @@ export function Board(props: { onNewTask: () => void }) {
               </button>
             </div>
           ))}
+        {/* A list box holds only options, so assistive technology finds the headings in a group of their own. */}
+        {headings !== "" && <div role="group" aria-label="Groups" aria-owns={headings} />}
         <div
           ref={list}
           className="board-list"

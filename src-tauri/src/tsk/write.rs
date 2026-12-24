@@ -2,8 +2,8 @@
 
 use serde::Serialize;
 
-use super::args::{self, CaptureInput, StatusChange};
-use super::model::{AddResult, TaskDetail};
+use super::args::{self, CaptureInput, Group, ListOptions, Scope, Shelf, Sort, StatusChange};
+use super::model::{AddResult, TaskDetail, TaskRow};
 use super::outcome::{StatusOutcome, parse_status_outcome};
 use super::runner::{Tsk, TskError};
 use super::version::{ADD_IN_FULL_TSK, installed_version};
@@ -22,18 +22,41 @@ pub fn capture(tsk: &Tsk, input: &CaptureInput) -> Result<Captured, TskError> {
     let at_once = rest && installed_version(tsk)? >= ADD_IN_FULL_TSK;
     let added: AddResult = tsk.json(&args::add_args(input, at_once))?;
     let number = added.number;
-    let mut left = Vec::new();
-    if rest && !at_once {
-        for command in args::add_rest_args(number, input) {
-            if let Err(e) = tsk.run(&command) {
-                left.push(reason(&e));
-            }
-        }
-    }
+    let left = if rest && !at_once {
+        add_rest(tsk, number, input)
+    } else {
+        Vec::new()
+    };
     Ok(Captured {
         number,
         left: (!left.is_empty()).then(|| left.join("\n")),
     })
+}
+
+/// Writes what an older `tsk` does not take with the new task, and says what it refused. A task
+/// whose links were refused does not become ready, because nothing would hold it back.
+fn add_rest(tsk: &Tsk, number: u64, input: &CaptureInput) -> Vec<String> {
+    let mut left = Vec::new();
+    for text in &input.steps {
+        if let Err(e) = tsk.run(&args::add_step_args(number, text)) {
+            left.push(format!("step \u{201c}{text}\u{201d}: {}", reason(&e)));
+        }
+    }
+    let mut linked = true;
+    if !input.after.is_empty()
+        && let Err(e) = tsk.run(&args::add_after_args(number, &input.after))
+    {
+        linked = false;
+        left.push(reason(&e));
+    }
+    if input.ready && !linked {
+        left.push("the task is not marked as ready".into());
+    } else if input.ready
+        && let Err(e) = tsk.run(&args::status_args(number, &StatusChange::Ready))
+    {
+        left.push(reason(&e));
+    }
+    left
 }
 
 /// Sets the status. A completion that also cleans up stays done when `tsk` refuses the cleanup, and
@@ -50,13 +73,16 @@ pub fn set_status(
     let done = StatusChange::Done { clean: false };
     let stdout = tsk.run_slow(&args::status_args(number, &done))?;
     let mut outcome = parse_status_outcome(&stdout);
-    let cleaned = tsk.run_slow(&args::clean_args(number)).map(drop);
-    if let Err(e) = cleaned.or_else(nothing_to_clean) {
-        let kept = format!("worktree not cleaned up: {}", reason(&e));
-        outcome.note = Some(match outcome.note {
-            Some(note) => format!("{note}. {kept}"),
-            None => kept,
-        });
+    match tsk.run_slow(&args::clean_args(number)) {
+        Ok(stdout) => outcome.cleaned = stdout.starts_with("cleaned T"),
+        Err(e) if nothing_to_clean(&e) => {}
+        Err(e) => {
+            let kept = format!("worktree not cleaned up: {}", reason(&e));
+            outcome.note = Some(match outcome.note {
+                Some(note) => format!("{note}. {kept}"),
+                None => kept,
+            });
+        }
     }
     Ok(outcome)
 }
@@ -64,18 +90,50 @@ pub fn set_status(
 /// Puts a deleted task back on the board. `tsk` lists a recent delete before it moves to the trash,
 /// and restores from the trash only.
 pub fn undelete(tsk: &Tsk, number: u64) -> Result<(), TskError> {
-    match tsk.run(&args::undelete_args(number)) {
-        Err(TskError::Refused { code, message }) if message.contains("is not in trash") => {
-            Err(TskError::Refused {
-                code,
-                message: format!(
-                    "T{number} was deleted a short time ago, and tsk can't restore it from here yet. \
-                     To bring it back now, undo the delete with Ctrl+U on the tsk board."
-                ),
-            })
-        }
-        other => other.map(drop),
+    let Err(refused) = tsk.run(&args::undelete_args(number)) else {
+        return Ok(());
+    };
+    let TskError::Refused { code, message } = &refused else {
+        return Err(refused);
+    };
+    if !message.contains("is not in trash") {
+        return Err(refused);
     }
+    let options = ListOptions {
+        shelf: Shelf::Deleted,
+        group: Group::None,
+        sort: Sort::Recent,
+    };
+    let deleted: Vec<TaskRow> = tsk.json(&args::list_args(&Scope::All, &options))?;
+    let message = if deleted.iter().any(|row| row.number == number) {
+        format!(
+            "T{number} was deleted a short time ago, and tsk can't restore it from here yet. \
+             To bring it back now, undo the delete with Ctrl+U on the tsk board."
+        )
+    } else {
+        format!("T{number} is no longer in the trash.")
+    };
+    Err(TskError::Refused {
+        code: code.clone(),
+        message,
+    })
+}
+
+/// Attaches a link or a file to the task. `tsk` reads a target such as `--help` as an option.
+pub fn add_artifact(
+    tsk: &Tsk,
+    number: u64,
+    target: &str,
+    label: Option<&str>,
+) -> Result<(), TskError> {
+    if target.starts_with('-') {
+        return Err(TskError::Refused {
+            code: "invalid-artifact".into(),
+            message: format!("{target} is not a web link or a full file path."),
+        });
+    }
+    tsk.run(&args::artifact_add_args(number, target, label))
+        .map(drop)
 }
 
 /// Removes the artifact with this `target`. `tsk` removes by position, so the position comes from a
@@ -93,14 +151,9 @@ pub fn remove_artifact(tsk: &Tsk, number: u64, target: &str) -> Result<(), TskEr
         .map(drop)
 }
 
-/// Turns the refusal of a task that has no worktree to remove into a success.
-fn nothing_to_clean(e: TskError) -> Result<(), TskError> {
-    match &e {
-        TskError::Refused { code, .. } if code == "not-dispatched" || code == "already-cleaned" => {
-            Ok(())
-        }
-        _ => Err(e),
-    }
+/// Whether `tsk` refused the cleanup because the task has no worktree to remove.
+fn nothing_to_clean(e: &TskError) -> bool {
+    matches!(e, TskError::Refused { code, .. } if code == "not-dispatched" || code == "already-cleaned")
 }
 
 /// The text of a failure without the name of the command.

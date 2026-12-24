@@ -17,6 +17,8 @@ pub struct StatusOutcome {
     /// What tsk did not do, such as a launch or a delivery, and why.
     pub note: Option<String>,
     pub released: Vec<Released>,
+    /// Whether tsk removed the worktree of the task's agent.
+    pub cleaned: bool,
 }
 
 /// Reads the text `tsk status` prints. A line for each task repeats its status and its title;

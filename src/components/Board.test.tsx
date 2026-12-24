@@ -109,12 +109,23 @@ describe("Board multi-select", () => {
 describe("folding a group", () => {
   it("hides its rows, shows how many there are, and opens again", async () => {
     render(<Board onNewTask={() => {}} />);
-    await userEvent.click(screen.getByRole("button", { name: "a/wordpress/wp-content" }));
+    await userEvent.click(screen.getByRole("button", { name: "In Motion — a/wordpress/wp-content, 1 task" }));
     expect(screen.getAllByRole("option")).toHaveLength(1);
-    const folded = screen.getByRole("button", { name: /^a\/wordpress\/wp-content\s*1$/ });
+    const folded = screen.getByRole("button", { name: "In Motion — a/wordpress/wp-content, 1 task" });
     expect(folded).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(folded);
     expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
+  it("lists the headings in a group of their own, and turns folding off during a search", () => {
+    const { rerender } = render(<Board onNewTask={() => {}} />);
+    const owned = screen.getByRole("group", { name: "Groups" }).getAttribute("aria-owns")?.split(" ") ?? [];
+    const buttons = [...document.querySelectorAll(".group-fold")];
+    expect(owned).toEqual(buttons.map((b) => b.id));
+    expect(owned).toHaveLength(2);
+    useDeck.setState({ query: "example" });
+    rerender(<Board onNewTask={() => {}} />);
+    for (const button of document.querySelectorAll(".group-fold")) expect(button).toBeDisabled();
   });
 
   it("doesn't call the board empty when every group is folded", async () => {
