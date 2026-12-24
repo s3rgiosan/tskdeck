@@ -1,5 +1,6 @@
 import { forwardRef, useRef, useState } from "react";
 import type { Block, Check, CheckMark, CheckState, Reply, Review, TaskDetail } from "../api/types";
+import { canSendBack } from "../board/flows";
 import { formatBinding } from "../keys/format";
 import { isMacPlatform } from "../keys/keymap";
 import { dateOf, formatWhen } from "../when";
@@ -188,6 +189,7 @@ export const ThreadView = forwardRef<HTMLTextAreaElement, ThreadViewProps>(funct
   const submitLabel = review ? "Send Back" : block ? "Answer" : "Reply";
   const waiting = block ?? review;
   const isMac = isMacPlatform();
+  const canSubmit = !props.busy && canSendBack(task, props.draft);
 
   return (
     <section
@@ -238,7 +240,7 @@ export const ThreadView = forwardRef<HTMLTextAreaElement, ThreadViewProps>(funct
         onKeyDown={(e) => {
           if (e.key === "Enter" && (isMac ? e.metaKey : e.ctrlKey)) {
             e.preventDefault();
-            if (!props.busy && props.draft.trim() !== "") props.onSubmit();
+            if (canSubmit) props.onSubmit();
             return;
           }
           if (e.key !== "Escape") return;
@@ -251,7 +253,7 @@ export const ThreadView = forwardRef<HTMLTextAreaElement, ThreadViewProps>(funct
           type="button"
           className="is-default"
           title={`${submitLabel} (${formatBinding(SEND_BINDING, isMac)})`}
-          disabled={props.busy || props.draft.trim() === ""}
+          disabled={!canSubmit}
           onClick={props.onSubmit}
         >
           {submitLabel}

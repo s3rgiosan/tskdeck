@@ -13,6 +13,7 @@ import type {
   Settings,
   Sort,
   StatusChange,
+  StatusOutcome,
   StepOp,
   TaskDetail,
   TaskRow,
@@ -30,11 +31,11 @@ export const api = {
   getTask: (number: number) => invoke<TaskDetail>("get_task", { number }),
   capture: (input: CaptureInput) => invoke<number>("capture", { input }),
   setStatus: (number: number, change: StatusChange) =>
-    invoke<void>("set_status", { number, change }),
+    invoke<StatusOutcome>("set_status", { number, change }),
   editTask: (number: number, input: EditInput) => invoke<void>("edit_task", { number, input }),
   step: (number: number, op: StepOp) => invoke<void>("step", { number, op }),
-  reply: (number: number, text: string, send: boolean) =>
-    invoke<void>("reply", { number, text, send }),
+  /** Adds a reply to the open block or review; the next start delivers it to the agent. */
+  reply: (number: number, text: string) => invoke<void>("reply", { number, text }),
   /** Marks check `n` (from 1) of the task's open review round. */
   setCheck: (number: number, n: number, mark: CheckMark) =>
     invoke<void>("set_check", { number, n, mark }),
@@ -43,6 +44,8 @@ export const api = {
   /** Shows the project at `path` under `title`, or under its folder name when `title` is null. */
   setProjectTitle: (path: string, title: string | null) =>
     invoke<void>("set_project_title", { path, title }),
+  /** Brings the archived project at `path` back, with each task that was not archived on its own. */
+  unarchiveProject: (path: string) => invoke<void>("unarchive_project", { path }),
   // Rejects with a plain string, not a TskError.
   getSettings: () => invoke<Settings>("get_settings"),
   // Rejects with a plain string, not a TskError.

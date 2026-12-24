@@ -5,6 +5,7 @@ import type {
   ListOptions,
   Scope,
   Settings,
+  StatusOutcome,
   Step,
   TaskDetail,
   TaskRow,
@@ -16,11 +17,11 @@ import { matchesQuery } from "../board/search";
 import { runBulk as runSequential } from "../board/bulk";
 import { groupChoices, sortChoices } from "../board/choices";
 import { applyOptimistic } from "../board/optimistic";
-import { buildBoard, liveNumbersOf } from "../board/sections";
-import type { ProjectNames } from "../board/sidebar";
+import type { BoardModel } from "../board/sections";
+import { buildBoard, missingWaits, openNumbersOf } from "../board/sections";
 import { onDesk, projectLabelsOf, projectNamesOf, sameScope, sortByProject } from "../board/sidebar";
 import type { Change, Command, UndoEntry } from "../board/undo";
-import { inverseOf } from "../board/undo";
+import { inverseOf, withOutcome } from "../board/undo";
 
 export type Focus = "sidebar" | "board" | "task";
 
@@ -29,6 +30,13 @@ export interface Refusal {
   code: string;
   cmd: Command;
   label: string;
+}
+
+/** Something tsk did not do although it wrote the change, such as a launch. */
+export interface Notice {
+  /** The task it is about; null when `text` names more than one. */
+  task: number | null;
+  text: string;
 }
 
 export interface DeckState {
@@ -41,6 +49,8 @@ export interface DeckState {
   lastProject: Scope | null;
   options: ListOptions;
   allRows: TaskRow[];
+  /** Archived tasks that are not done, read only when a listed task waits on a task `allRows` lacks. */
+  archivedOpen: number[];
   rows: TaskRow[];
   /** The current scope's rows as the last listing returned them, before any optimistic change. */
   listedRows: TaskRow[];
@@ -68,6 +78,8 @@ export interface DeckState {
   /** The task the failure belongs to; while that task is open, its pane shows the failure. */
   errorTask: number | null;
   refusal: Refusal | null;
+  /** What the latest change left undone; the next change clears it. */
+  notice: Notice | null;
   focus: Focus;
   /** True while a dialog (palette, settings, capture, assign) owns the keyboard. */
   modalOpen: boolean;
@@ -103,7 +115,7 @@ export interface DeckState {
   saveSettings: (settings: Settings) => Promise<void>;
   /**
    * Names a project; a blank name brings back its folder name. tsk keeps the name as the project's
-   * title; a tsk without titles leaves it in tskdeck's settings. Resolves to tsk's refusal, or null.
+   * title. Resolves to tsk's refusal, or null.
    */
   renameProject: (path: string, name: string) => Promise<string | null>;
   /** Takes settings saved by another window; returns whether the tsk path changed. */
@@ -136,15 +148,10 @@ export function filterRows(rows: TaskRow[], query: string, index: Map<number, Se
  * Listed rows in board order. tsk sorts projects by folder name, so Sort By Project is redone here by
  * project label, which keeps projects that share a folder name apart and follows the names given to them.
  */
-function listedOrder(rows: TaskRow[], options: ListOptions, allRows: TaskRow[], state: DeckState): TaskRow[] {
+function listedOrder(rows: TaskRow[], options: ListOptions, allRows: TaskRow[]): TaskRow[] {
   if (options.sort !== "project") return rows;
   const shown = [...allRows, ...rows];
-  return sortByProject(rows, projectLabelsOf(shown, namesShown(state, shown)));
-}
-
-/** The project names to show for `rows`: tsk's titles, or the names kept in settings on a tsk without titles. */
-function namesShown(state: DeckState, rows: TaskRow[]): ProjectNames {
-  return projectNamesOf(rows, state.tsk?.projectTitles ?? false, state.settings.projectNames);
+  return sortByProject(rows, projectLabelsOf(shown, projectNamesOf(shown)));
 }
 
 /** Why tsk can't take `title` as a project title, or null. tsk reads a leading "-" as an option. */
@@ -163,7 +170,7 @@ function withoutNames(settings: Settings, paths: string[]): Settings {
 async function titledPaths(): Promise<Set<string> | null> {
   try {
     const shelves = await Promise.all(SHELVES.map((shelf) => api.listScope({ kind: "all" }, { ...LIVE, shelf })));
-    return new Set(Object.keys(projectNamesOf(shelves.flat(), true, {})));
+    return new Set(Object.keys(projectNamesOf(shelves.flat())));
   } catch {
     return null;
   }
@@ -184,9 +191,9 @@ let namesMoved: Promise<void> = Promise.resolve();
  * projects, the names wait for the next launch.
  */
 async function moveNamesToTsk(set: Set_, get: Get_): Promise<void> {
-  const { tsk, settings } = get();
+  const { settings } = get();
   const entries = Object.entries(settings.projectNames);
-  if (movingNames || !tsk?.projectTitles || entries.length === 0) return;
+  if (movingNames || entries.length === 0) return;
   movingNames = true;
   try {
     const titled = await titledPaths();
@@ -241,10 +248,15 @@ async function moveNamesToTsk(set: Set_, get: Get_): Promise<void> {
   }
 }
 
-/** Rows in the order the board shows them. */
-export function boardOrder(rows: TaskRow[], allRows: TaskRow[]): TaskRow[] {
-  const board = buildBoard(rows, liveNumbersOf(allRows));
+/** The rows of `board` from top to bottom. */
+export function rowsInOrder(board: BoardModel): TaskRow[] {
   return [...board.needsYou, ...board.inMotion, ...board.ready, ...board.inbox];
+}
+
+/** `rows` in the order the board shows them. */
+export function boardOrder(state: Pick<DeckState, "allRows" | "archivedOpen" | "options">, rows: TaskRow[]): TaskRow[] {
+  const open = openNumbersOf(state.allRows, state.archivedOpen);
+  return rowsInOrder(buildBoard(rows, open, state.options.group));
 }
 
 /** Position of the cursor task in `order`, or -1. */
@@ -269,6 +281,13 @@ async function listBoard(scope: Scope, options: ListOptions, all: Promise<TaskRo
   const plain = options.shelf === LIVE.shelf && options.group === LIVE.group && options.sort === LIVE.sort;
   const rows = plain ? await all : await api.listScope({ kind: "all" }, options);
   return rows.filter(onDesk);
+}
+
+/** The archived tasks that are not done, when a row of `allRows` waits on a task the listing lacks. */
+async function listArchivedOpen(allRows: TaskRow[]): Promise<number[]> {
+  if (missingWaits(allRows).length === 0) return [];
+  const archived = await api.listScope({ kind: "all" }, { ...LIVE, shelf: "archived" });
+  return archived.filter((r) => r.status !== "done").map((r) => r.number);
 }
 
 function messageOf(e: unknown): string {
@@ -315,21 +334,41 @@ function changedOnto(base: Settings, edited: Settings, current: Settings): Setti
   return { ...current, ...changed };
 }
 
-function execute(cmd: Command): Promise<void> {
+const NOTHING_ELSE: StatusOutcome = { launched: false, note: null, released: [] };
+
+/** Runs `cmd`; a status change resolves to what tsk reported besides the new status. */
+async function execute(cmd: Command): Promise<StatusOutcome> {
   switch (cmd.kind) {
     case "status":
       return api.setStatus(cmd.number, cmd.change);
     case "edit":
-      return api.editTask(cmd.number, cmd.input);
+      await api.editTask(cmd.number, cmd.input);
+      break;
     case "step":
-      return api.step(cmd.number, cmd.op);
+      await api.step(cmd.number, cmd.op);
+      break;
     case "check":
-      return api.setCheck(cmd.number, cmd.n, cmd.mark);
+      await api.setCheck(cmd.number, cmd.n, cmd.mark);
+      break;
     case "archive":
-      return api.setArchived(cmd.number, cmd.archived);
+      await api.setArchived(cmd.number, cmd.archived);
+      break;
+    case "restoreProject":
+      await api.unarchiveProject(cmd.path);
+      break;
     default:
-      return Promise.resolve();
+      break;
   }
+  return NOTHING_ELSE;
+}
+
+/** The notice for what tsk left undone in the changes to `tasks`, or null when it did everything. */
+export function noticeOf(tasks: { number: number; note: string | null }[]): Notice | null {
+  const noted = tasks.filter((t): t is { number: number; note: string } => t.note !== null);
+  if (noted.length === 0) return null;
+  if (noted.length > 1) return { task: null, text: noted.map((t) => `T${t.number}: ${t.note}`).join(". ") };
+  const [{ number, note }] = noted;
+  return { task: number, text: note.charAt(0).toUpperCase() + note.slice(1) };
 }
 
 /** Whether `cmd` marks the open task done, which takes it off the board, so the task view closes. */
@@ -391,14 +430,52 @@ async function stepsAfterAdd(change: Change, cmd: Command): Promise<TaskDetail |
   }
 }
 
+/** The id of the only step that `after` has and `before` lacks, when its text is `text`; else null. */
+function addedStepId(before: Step[], after: Step[], text: string): string | null {
+  const known = new Set(before.map((s) => s.short_id));
+  const added = after.filter((s) => !known.has(s.short_id));
+  return added.length === 1 && added[0].text === text ? added[0].short_id : null;
+}
+
 /** A step add becomes reversible once exactly one new step with the added text appears in the refreshed detail. */
 function recordStepId(change: Change, cmd: Command, before: Step[] | null, after: TaskDetail | null): Change {
   if (change.kind !== "step" || cmd.kind !== "step" || cmd.op.kind !== "add" || change.before.newId) return change;
   if (before === null || after === null || after.number !== cmd.number) return change;
-  const known = new Set(before.map((s) => s.short_id));
-  const added = after.steps.filter((s) => !known.has(s.short_id));
-  if (added.length !== 1 || added[0].text !== cmd.op.text) return change;
-  return { ...change, before: { ...change.before, newId: added[0].short_id } };
+  const newId = addedStepId(before, after.steps, cmd.op.text);
+  return newId === null ? change : { ...change, before: { ...change.before, newId } };
+}
+
+/** An undo that wrote a part of its change; `left` is the part a second undo has to write, if any. */
+class PartialUndo extends Error {
+  constructor(
+    readonly left: Change | null,
+    readonly reason: unknown,
+  ) {
+    super(messageOf(reason));
+  }
+}
+
+/** Reverses `change`. A checked step comes back unchecked and with a new id, so it is checked in a second write. */
+async function reverse(change: Change): Promise<void> {
+  const inverse = inverseOf(change);
+  if (inverse === null) return;
+  if (change.kind !== "step" || !change.before.done || inverse.kind !== "step" || inverse.op.kind !== "add") {
+    await execute(inverse);
+    return;
+  }
+  const { number } = change;
+  const before = await api.getTask(number);
+  await execute(inverse);
+  let left: Change | null = null;
+  try {
+    const after = await api.getTask(number);
+    const id = addedStepId(before.steps, after.steps, inverse.op.text);
+    if (id === null) throw "The step is back, but tskdeck couldn't check it.";
+    left = { kind: "step", number, op: { kind: "toggle", id }, before: {} };
+    await api.step(number, { kind: "toggle", id });
+  } catch (e) {
+    throw new PartialUndo(left, e);
+  }
 }
 
 /**
@@ -486,16 +563,18 @@ async function readBoard(set: Set_, get: Get_): Promise<void> {
   try {
     const all = api.listScope({ kind: "all" }, LIVE);
     const [allRows, listed] = await Promise.all([all, listBoard(scope, options, all)]);
+    const archivedOpen = await listArchivedOpen(allRows);
     if (seq !== refreshSeq) return;
-    const rows = listedOrder(listed, options, allRows, get());
+    const rows = listedOrder(listed, options, allRows);
     const { cursor, pendingCursor, openTask, query, searchIndex, marks } = get();
     // The board as last listed: an optimistic write may already have taken the cursor task off `rows`.
-    const before = boardOrder(filterRows(get().listedRows, query, searchIndex), get().allRows);
+    const before = boardOrder(get(), filterRows(get().listedRows, query, searchIndex));
     const visible = filterRows(rows, query, searchIndex);
-    const after = boardOrder(visible, allRows);
+    const after = boardOrder({ allRows, archivedOpen, options }, visible);
     const captured = pendingCursor !== null && after.some((r) => r.number === pendingCursor);
     set({
       allRows,
+      archivedOpen,
       rows,
       listedRows: rows,
       loaded: true,
@@ -530,6 +609,7 @@ export const useDeck = create<DeckState>()((set, get) => ({
   lastProject: null,
   options: LIVE,
   allRows: [],
+  archivedOpen: [],
   rows: [],
   listedRows: [],
   loaded: false,
@@ -548,6 +628,7 @@ export const useDeck = create<DeckState>()((set, get) => ({
   errorTitle: null,
   errorTask: null,
   refusal: null,
+  notice: null,
   focus: "board",
   modalOpen: false,
 
@@ -627,8 +708,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
   },
 
   moveCursor(delta) {
-    const { allRows, cursor, openTask } = get();
-    const order = boardOrder(get().visibleRows(), allRows);
+    const { cursor, openTask } = get();
+    const order = boardOrder(get(), get().visibleRows());
     if (order.length === 0) {
       set({ cursor: null });
       return;
@@ -648,6 +729,7 @@ export const useDeck = create<DeckState>()((set, get) => ({
     set({
       openTask: number,
       refusal: null,
+      ...(get().notice?.task === number ? {} : { notice: null }),
       cursor: listed ? number : get().cursor,
       focus: "task",
       ...(shown === number ? {} : { detail: null }),
@@ -671,15 +753,16 @@ export const useDeck = create<DeckState>()((set, get) => ({
   },
 
   close() {
-    set({ openTask: null, detail: null, refusal: null, focus: "board", ...taskErrorCleared(get()) });
+    set({ openTask: null, detail: null, refusal: null, notice: null, focus: "board", ...taskErrorCleared(get()) });
   },
 
   async run(cmd, change, label) {
     const before = { rows: get().rows, detail: get().detail };
     const stepsBefore = before.detail?.number === cmd.number ? before.detail.steps : null;
-    set({ ...applyOptimistic(before.rows, before.detail, cmd), refusal: null, ...taskErrorCleared(get()) });
+    set({ ...applyOptimistic(before.rows, before.detail, cmd), refusal: null, notice: null, ...taskErrorCleared(get()) });
+    let outcome: StatusOutcome;
     try {
-      await execute(cmd);
+      outcome = await execute(cmd);
     } catch (e) {
       const refused = kindOf(e) === "refused";
       set({
@@ -694,7 +777,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
     const written = await stepsAfterAdd(change, cmd);
     if (finishesOpenTask(cmd, get().openTask)) get().close();
     await get().refresh();
-    record(set, get, label, [recordStepId(change, cmd, stepsBefore, written)]);
+    record(set, get, label, withOutcome(recordStepId(change, cmd, stepsBefore, written), outcome));
+    set({ notice: noticeOf([{ number: cmd.number, note: outcome.note }]) });
     return true;
   },
 
@@ -703,15 +787,19 @@ export const useDeck = create<DeckState>()((set, get) => ({
     for (const cmd of cmds) {
       ({ rows, detail } = applyOptimistic(rows, detail, cmd));
     }
-    set({ rows, detail });
+    set({ rows, detail, notice: null });
+    const outcomes = new Map<number, StatusOutcome>();
     const result = await runSequential(
       cmds.map((_, i) => i),
-      (i) => execute(cmds[i]),
+      async (i) => {
+        outcomes.set(i, await execute(cmds[i]));
+      },
     );
-    const done = result.ok.map((i) => changes[i]);
+    const done = result.ok.flatMap((i) => withOutcome(changes[i], outcomes.get(i) ?? NOTHING_ELSE));
     set({ searchIndex: withoutEntries(get().searchIndex, result.ok.map((i) => cmds[i].number)) });
     if (done.length > 0) record(set, get, label, done);
     if (result.ok.some((i) => finishesOpenTask(cmds[i], get().openTask))) get().close();
+    set({ notice: noticeOf(result.ok.map((i) => ({ number: cmds[i].number, note: outcomes.get(i)?.note ?? null }))) });
     const failed = result.failed.length > 0;
     if (failed) {
       const lines = result.failed.map((f) => `T${cmds[f.number].number}: ${writeFailureText(f.error)}`);
@@ -733,17 +821,18 @@ export const useDeck = create<DeckState>()((set, get) => ({
     if (!entry) return;
     undoing = true;
     try {
-      set({ undo: stack.slice(0, -1) });
+      set({ undo: stack.slice(0, -1), notice: null });
       for (let i = entry.changes.length - 1; i >= 0; i--) {
         const change = entry.changes[i];
-        const inverse = inverseOf(change);
-        if (!inverse) continue;
         try {
-          await execute(inverse);
+          await reverse(change);
         } catch (e) {
+          const left = e instanceof PartialUndo ? e.left : change;
+          const changes = [...entry.changes.slice(0, i), ...(left === null ? [] : [left])];
+          const reason = e instanceof PartialUndo ? e.reason : e;
           set({
-            undo: [...get().undo, { label: entry.label, changes: entry.changes.slice(0, i + 1) }],
-            ...failure(`${entry.label} couldn't be undone`, `T${change.number}: ${writeFailureText(e)}`, change.number),
+            undo: changes.length === 0 ? get().undo : [...get().undo, { label: entry.label, changes }],
+            ...failure(`${entry.label} couldn't be undone`, `T${change.number}: ${writeFailureText(reason)}`, change.number),
           });
           break;
         }
@@ -793,8 +882,8 @@ export const useDeck = create<DeckState>()((set, get) => ({
   },
 
   markStep(delta) {
-    const { allRows, cursor, marks } = get();
-    const order = boardOrder(get().visibleRows(), allRows);
+    const { cursor, marks } = get();
+    const order = boardOrder(get(), get().visibleRows());
     if (order.length === 0) return;
     const at = indexOf(order, cursor);
     const from = at !== -1 ? at : delta > 0 ? 0 : order.length - 1;
@@ -826,17 +915,6 @@ export const useDeck = create<DeckState>()((set, get) => ({
 
   async renameProject(path, name) {
     const trimmed = name.trim();
-    if (!get().tsk?.projectTitles) {
-      await queueSave(set, get, (current) => {
-        const projectNames = { ...current.projectNames };
-        if (trimmed === "") delete projectNames[path];
-        else projectNames[path] = trimmed;
-        return { ...current, projectNames };
-      });
-      const { rows, listedRows, options, allRows } = get();
-      set({ rows: listedOrder(rows, options, allRows, get()), listedRows: listedOrder(listedRows, options, allRows, get()) });
-      return null;
-    }
     const problem = trimmed === "" ? null : titleProblem(trimmed);
     if (problem !== null) return problem;
     await namesMoved;

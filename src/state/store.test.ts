@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, onBoardChanged } from "../api/client";
 import type { Settings } from "../api/types";
 import { sidebarModel } from "../board/sidebar";
-import { detail, row } from "../test/fixtures";
+import { detail, outcome, row } from "../test/fixtures";
 import { resetBoardReads, resetBoardSubscription, useDeck } from "./store";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -35,7 +35,7 @@ beforeEach(() => {
   resetBoardReads();
   vi.resetAllMocks();
   useDeck.setState(useDeck.getInitialState(), true);
-  vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
+  vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.listScope).mockResolvedValue([row({ number: 1, status: "ready" })]);
   vi.mocked(onBoardChanged).mockResolvedValue(() => {});
@@ -81,7 +81,7 @@ describe("useDeck", () => {
       .getState()
       .run(
         { kind: "status", number: 1, change: { kind: "done", clean: false } },
-        { kind: "status", number: 1, from: "ready", to: "done", dispatched: false },
+        { kind: "status", number: 1, from: "ready", to: "done" },
         "Done",
       );
     expect(useDeck.getState().rows[0].status).toBe("ready");
@@ -91,13 +91,13 @@ describe("useDeck", () => {
 
   it("pushes an undo entry and refreshes after a successful write", async () => {
     useDeck.setState({ scope: { kind: "all" }, rows: [row({ number: 1, status: "ready" })] });
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 1, status: "done" })]);
     await useDeck
       .getState()
       .run(
         { kind: "status", number: 1, change: { kind: "done", clean: false } },
-        { kind: "status", number: 1, from: "ready", to: "done", dispatched: false },
+        { kind: "status", number: 1, from: "ready", to: "done" },
         "Done",
       );
     expect(useDeck.getState().undo).toHaveLength(1);
@@ -126,12 +126,12 @@ describe("useDeck", () => {
   it("ends with the newer rows when a write is rejected after a refresh landed", async () => {
     useDeck.setState({ rows: [row({ number: 1, status: "ready" })] });
     let reject: (e: unknown) => void = () => {};
-    vi.mocked(api.setStatus).mockReturnValue(new Promise<void>((_, r) => (reject = r)));
+    vi.mocked(api.setStatus).mockReturnValue(new Promise((_, r) => (reject = r)));
     const pending = useDeck
       .getState()
       .run(
         { kind: "status", number: 1, change: { kind: "done", clean: false } },
-        { kind: "status", number: 1, from: "ready", to: "done", dispatched: false },
+        { kind: "status", number: 1, from: "ready", to: "done" },
         "Done",
       );
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 1, status: "started", title: "Newer" })]);
@@ -269,7 +269,7 @@ describe("open task guards", () => {
     useDeck.setState({ rows: [row({ number: 1, status: "ready" })] });
     vi.mocked(api.setStatus).mockRejectedValue({ kind: "refused", code: "agent-gone", message: "gone" });
     const cmd = { kind: "status" as const, number: 1, change: { kind: "start" as const, dispatch: true, again: false, force: false } };
-    await useDeck.getState().run(cmd, { kind: "status", number: 1, from: "ready", to: "started", dispatched: true }, "Start");
+    await useDeck.getState().run(cmd, { kind: "status", number: 1, from: "ready", to: "started" }, "Start");
     expect(useDeck.getState().refusal).toEqual({ code: "agent-gone", cmd, label: "Start" });
   });
 });
@@ -283,46 +283,46 @@ describe("marking the open task done", () => {
   });
 
   it("closes the task", async () => {
-    vi.mocked(api.setStatus).mockResolvedValue();
-    await useDeck.getState().run({ kind: "status", number: 1, change: done }, { kind: "status", number: 1, from: "ready", to: "done", dispatched: false }, "Mark Done");
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    await useDeck.getState().run({ kind: "status", number: 1, change: done }, { kind: "status", number: 1, from: "ready", to: "done" }, "Mark Done");
     expect(useDeck.getState().openTask).toBeNull();
     expect(useDeck.getState().detail).toBeNull();
   });
 
   it("keeps the task open when tsk refuses", async () => {
     vi.mocked(api.setStatus).mockRejectedValue({ kind: "refused", code: "after-not-done", message: "T3 is not done" });
-    await useDeck.getState().run({ kind: "status", number: 1, change: done }, { kind: "status", number: 1, from: "ready", to: "done", dispatched: false }, "Mark Done");
+    await useDeck.getState().run({ kind: "status", number: 1, change: done }, { kind: "status", number: 1, from: "ready", to: "done" }, "Mark Done");
     expect(useDeck.getState().openTask).toBe(1);
     expect(useDeck.getState().error).toBe("T3 is not done");
   });
 
   it("keeps the task open when another status is set", async () => {
-    vi.mocked(api.setStatus).mockResolvedValue();
-    await useDeck.getState().run({ kind: "status", number: 1, change: { kind: "open" } }, { kind: "status", number: 1, from: "ready", to: "open", dispatched: false }, "Reopen");
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    await useDeck.getState().run({ kind: "status", number: 1, change: { kind: "open" } }, { kind: "status", number: 1, from: "ready", to: "open" }, "Reopen");
     expect(useDeck.getState().openTask).toBe(1);
   });
 
   it("closes the task when a bulk Mark Done includes it", async () => {
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     await useDeck.getState().runBulk(
       [1, 2].map((number) => ({ kind: "status" as const, number, change: done })),
-      [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const, dispatched: false })),
+      [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const })),
       "Mark Done",
     );
     expect(useDeck.getState().openTask).toBeNull();
   });
 
   it("keeps the task open when a bulk Mark Done leaves it out", async () => {
-    vi.mocked(api.setStatus).mockResolvedValue();
-    await useDeck.getState().runBulk([{ kind: "status", number: 2, change: done }], [{ kind: "status", number: 2, from: "ready", to: "done", dispatched: false }], "Mark Done");
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
+    await useDeck.getState().runBulk([{ kind: "status", number: 2, change: done }], [{ kind: "status", number: 2, from: "ready", to: "done" }], "Mark Done");
     expect(useDeck.getState().openTask).toBe(1);
   });
 
   it("keeps the task open when its part of a bulk Mark Done fails", async () => {
-    vi.mocked(api.setStatus).mockImplementation((number) => (number === 1 ? Promise.reject({ kind: "refused", code: "x", message: "no" }) : Promise.resolve()));
+    vi.mocked(api.setStatus).mockImplementation((number) => (number === 1 ? Promise.reject({ kind: "refused", code: "x", message: "no" }) : Promise.resolve(outcome())));
     await useDeck.getState().runBulk(
       [1, 2].map((number) => ({ kind: "status" as const, number, change: done })),
-      [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const, dispatched: false })),
+      [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const })),
       "Mark Done",
     );
     expect(useDeck.getState().openTask).toBe(1);
@@ -339,32 +339,11 @@ describe("applySettings", () => {
   });
 });
 
-describe("renameProject", () => {
-  it("saves the trimmed name for the project's path", async () => {
-    vi.mocked(api.saveSettings).mockResolvedValue();
-    await useDeck.getState().renameProject("/home/test/a/wp-content", "  Alpha  ");
-    expect(api.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ projectNames: { "/home/test/a/wp-content": "Alpha" } }),
-    );
-    expect(useDeck.getState().settings.projectNames).toEqual({ "/home/test/a/wp-content": "Alpha" });
-  });
-
-  it("clears the name when the new name is blank", async () => {
-    vi.mocked(api.saveSettings).mockResolvedValue();
-    useDeck.setState({
-      settings: { ...useDeck.getState().settings, projectNames: { "/home/test/a": "Alpha", "/home/test/b": "Beta" } },
-      settingsLoaded: true,
-    });
-    await useDeck.getState().renameProject("/home/test/a", " ");
-    expect(useDeck.getState().settings.projectNames).toEqual({ "/home/test/b": "Beta" });
-  });
-});
-
-describe("renameProject with project titles", () => {
+describe("renaming a project", () => {
   const A = "/home/test/a";
 
   beforeEach(async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.13.0", projectTitles: true });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.listScope).mockResolvedValue([row({ number: 1, status: "ready", project: A })]);
     vi.mocked(api.saveSettings).mockResolvedValue();
     await useDeck.getState().init();
@@ -418,7 +397,7 @@ describe("moving project names into tsk", () => {
   const D = "/home/test/d";
 
   function launchWith(projectNames: Record<string, string>, rows = [row({ number: 1, status: "ready", project: A })]) {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.13.0", projectTitles: true });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ ...settings, projectNames });
     vi.mocked(api.listScope).mockResolvedValue(rows);
     vi.mocked(api.saveSettings).mockResolvedValue();
@@ -489,7 +468,7 @@ describe("moving project names into tsk", () => {
   });
 
   it("keeps a title tsk has for a project with only done tasks", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.13.0", projectTitles: true });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ ...settings, projectNames: { [B]: "Beta" } });
     vi.mocked(api.saveSettings).mockResolvedValue();
     vi.mocked(api.listScope).mockImplementation(async (_scope, options) =>
@@ -501,7 +480,7 @@ describe("moving project names into tsk", () => {
   });
 
   it("leaves the names for the next launch when tsk can't list the titled projects", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.13.0", projectTitles: true });
+    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.14.0", supported: true, minimum: "0.14.0" });
     vi.mocked(api.getSettings).mockResolvedValue({ ...settings, projectNames: { [A]: "Alpha" } });
     vi.mocked(api.listScope).mockRejectedValue({ kind: "store", message: "store is locked" });
     await useDeck.getState().init();
@@ -509,13 +488,6 @@ describe("moving project names into tsk", () => {
     expect(useDeck.getState().settings.projectNames).toEqual({ [A]: "Alpha" });
   });
 
-  it("leaves the names in settings on a tsk without titles", async () => {
-    vi.mocked(api.tskInfo).mockResolvedValue({ path: "/bin/tsk", version: "0.13.0", supported: true, minimum: "0.13.0", projectTitles: false });
-    vi.mocked(api.getSettings).mockResolvedValue({ ...settings, projectNames: { [A]: "Alpha" } });
-    await useDeck.getState().init();
-    expect(api.setProjectTitle).not.toHaveBeenCalled();
-    expect(useDeck.getState().settings.projectNames).toEqual({ [A]: "Alpha" });
-  });
 });
 
 describe("sort by project", () => {
@@ -523,13 +495,18 @@ describe("sort by project", () => {
   const B = "/home/test/b/wordpress/wp-content";
   const Z = "/home/test/zeta";
   // tsk sorts by folder name, so two projects with the same folder name come back mixed.
-  const listed = [
+  const plain = [
     row({ number: 1, status: "started", project: A }),
     row({ number: 2, status: "started", project: B }),
     row({ number: 3, status: "started", project: null }),
     row({ number: 4, status: "started", project: A }),
     row({ number: 5, status: "started", project: Z }),
   ];
+
+  let listed = plain;
+  beforeEach(() => {
+    listed = plain;
+  });
 
   async function listSortedByProject() {
     vi.mocked(api.listScope).mockResolvedValue(listed);
@@ -543,13 +520,15 @@ describe("sort by project", () => {
   });
 
   it("orders a named project by its name", async () => {
-    useDeck.setState({ settings: { ...settings, projectNames: { [B]: "Alpha" } } });
+    listed = plain.map((r) => (r.project === B ? { ...r, project_title: "Alpha" } : r));
     expect(await listSortedByProject()).toEqual([2, 1, 4, 5, 3]);
   });
 
   it("orders the rows again when a project is renamed", async () => {
-    vi.mocked(api.saveSettings).mockResolvedValue();
     await listSortedByProject();
+    vi.mocked(api.setProjectTitle).mockImplementation(async (path, title) => {
+      vi.mocked(api.listScope).mockResolvedValue(plain.map((r) => (r.project === path ? { ...r, project_title: title } : r)));
+    });
     await useDeck.getState().renameProject(B, "Zulu");
     expect(useDeck.getState().rows.map((r) => r.number)).toEqual([1, 4, 5, 2, 3]);
   });
@@ -569,20 +548,20 @@ function markDone(number: number) {
     .getState()
     .run(
       { kind: "status", number, change: DONE },
-      { kind: "status", number, from: "started", to: "done", dispatched: false },
+      { kind: "status", number, from: "started", to: "done" },
       "Mark Done",
     );
 }
 
 function markReady(number: number) {
-  return { kind: "status" as const, number, from: "open" as const, to: "ready" as const, dispatched: false };
+  return { kind: "status" as const, number, from: "open" as const, to: "ready" as const };
 }
 
 describe("write results", () => {
   it("resolves to true when a write succeeds and to false when tsk refuses it", async () => {
     useDeck.setState({ rows: [row({ number: 1, status: "started" })] });
     vi.mocked(api.setStatus)
-      .mockResolvedValueOnce()
+      .mockResolvedValueOnce(outcome())
       .mockRejectedValueOnce({ kind: "refused", code: "after-not-done", message: "T3 is not done" });
     await expect(markDone(1)).resolves.toBe(true);
     await expect(markDone(1)).resolves.toBe(false);
@@ -591,11 +570,11 @@ describe("write results", () => {
   it("resolves a bulk write to true only when every task was written", async () => {
     useDeck.setState({ rows: [row({ number: 1, status: "ready" }), row({ number: 2, status: "ready" })] });
     const cmds = [1, 2].map((number) => ({ kind: "status" as const, number, change: DONE }));
-    const changes = [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const, dispatched: false }));
-    vi.mocked(api.setStatus).mockResolvedValue();
+    const changes = [1, 2].map((number) => ({ kind: "status" as const, number, from: "ready" as const, to: "done" as const }));
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     await expect(useDeck.getState().runBulk(cmds, changes, "Mark Done")).resolves.toBe(true);
     vi.mocked(api.setStatus).mockImplementation((number) =>
-      number === 2 ? Promise.reject({ kind: "refused", code: "x", message: "no" }) : Promise.resolve(),
+      number === 2 ? Promise.reject({ kind: "refused", code: "x", message: "no" }) : Promise.resolve(outcome()),
     );
     await expect(useDeck.getState().runBulk(cmds, changes, "Mark Done")).resolves.toBe(false);
   });
@@ -613,7 +592,7 @@ describe("cursor after a write", () => {
 
   it("moves to the next row after Mark Done of the cursor task", async () => {
     await listThree(2);
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     vi.mocked(api.listScope).mockResolvedValue([started(1), started(3)]);
     await markDone(2);
     expect(useDeck.getState().cursor).toBe(3);
@@ -631,7 +610,7 @@ describe("cursor after a write", () => {
 
   it("moves to the new last row when the last row is marked done", async () => {
     await listThree(3);
-    vi.mocked(api.setStatus).mockResolvedValue();
+    vi.mocked(api.setStatus).mockResolvedValue(outcome());
     vi.mocked(api.listScope).mockResolvedValue([started(1), started(2)]);
     await markDone(3);
     expect(useDeck.getState().cursor).toBe(2);
@@ -661,22 +640,9 @@ describe("settings that failed to load", () => {
     });
     await useDeck.getState().init();
     await useDeck.getState().saveSettings({ ...useDeck.getState().settings, openMode: "overlay" });
-    await useDeck.getState().renameProject("/home/test/b", "Beta");
     expect(file).toBe(onDisk);
     expect(useDeck.getState().errorTitle).toBe("Settings couldn't be saved");
     expect(useDeck.getState().error).toBe("settings file is locked");
-  });
-
-  it("renames a project without dropping the names the file holds", async () => {
-    let file: Settings = onDisk;
-    vi.mocked(api.getSettings).mockRejectedValueOnce("settings file is locked").mockImplementation(async () => file);
-    vi.mocked(api.saveSettings).mockImplementation(async (next) => {
-      file = next;
-    });
-    await useDeck.getState().init();
-    await useDeck.getState().renameProject("/home/test/b", "Beta");
-    expect(file.projectNames).toEqual({ "/home/test/a": "Alpha", "/home/test/b": "Beta" });
-    expect(file.tskPath).toBe("/home/test/bin/tsk");
   });
 });
 
@@ -766,7 +732,7 @@ describe("undo", () => {
 
   it("ignores an Undo while another Undo runs", async () => {
     const releases: (() => void)[] = [];
-    vi.mocked(api.setStatus).mockImplementation(() => new Promise<void>((r) => releases.push(r)));
+    vi.mocked(api.setStatus).mockImplementation(() => new Promise((r) => releases.push(() => r(outcome()))));
     useDeck.setState({ undo: [entry(1), entry(2)] });
     const first = useDeck.getState().undoLast();
     const second = useDeck.getState().undoLast();
@@ -785,7 +751,7 @@ describe("undo", () => {
 
   it("keeps the part of a bulk undo that failed", async () => {
     vi.mocked(api.setStatus).mockImplementation((number) =>
-      number === 1 ? Promise.reject({ kind: "refused", code: "x", message: "T1 is locked" }) : Promise.resolve(),
+      number === 1 ? Promise.reject({ kind: "refused", code: "x", message: "T1 is locked" }) : Promise.resolve(outcome()),
     );
     useDeck.setState({ undo: [{ label: "Mark Ready", changes: [markReady(1), markReady(2)] }] });
     await useDeck.getState().undoLast();
@@ -875,20 +841,20 @@ describe("store failures", () => {
   });
 });
 
-describe("renaming projects back to back", () => {
-  it("keeps both names", async () => {
+describe("settings saves back to back", () => {
+  it("keep both changes", async () => {
     let file: Settings = settings;
     vi.mocked(api.saveSettings).mockImplementation(async (next) => {
       await Promise.resolve();
       file = next;
     });
-    useDeck.setState({ settingsLoaded: true });
+    useDeck.setState({ settings, settingsLoaded: true });
     await Promise.all([
-      useDeck.getState().renameProject("/home/test/a", "Alpha"),
-      useDeck.getState().renameProject("/home/test/b", "Beta"),
+      useDeck.getState().saveSettings({ ...settings, openMode: "overlay" }),
+      useDeck.getState().saveSettings({ ...settings, sidebarHidden: true }),
     ]);
-    const both = { "/home/test/a": "Alpha", "/home/test/b": "Beta" };
-    expect(file.projectNames).toEqual(both);
-    expect(useDeck.getState().settings.projectNames).toEqual(both);
+    const both = { ...settings, openMode: "overlay", sidebarHidden: true };
+    expect(file).toEqual(both);
+    expect(useDeck.getState().settings).toEqual(both);
   });
 });

@@ -92,6 +92,7 @@ pub fn run() {
             commands::set_check,
             commands::set_archived,
             commands::set_project_title,
+            commands::unarchive_project,
             commands::get_settings,
             commands::save_settings,
             commands::relocate_tsk,

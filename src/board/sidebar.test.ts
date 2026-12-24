@@ -106,14 +106,9 @@ describe("projectNamesOf", () => {
     row({ project: "/home/test/b" }),
     row({ project: null }),
   ];
-  const local = { "/home/test/b": "Beta" };
 
   it("reads the titles tsk puts on the rows", () => {
-    expect(projectNamesOf(rows, true, local)).toEqual({ "/home/test/a": "Alpha" });
-  });
-
-  it("uses the names kept in settings on a tsk without titles", () => {
-    expect(projectNamesOf(rows, false, local)).toBe(local);
+    expect(projectNamesOf(rows)).toEqual({ "/home/test/a": "Alpha" });
   });
 });
 

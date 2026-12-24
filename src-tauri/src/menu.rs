@@ -28,7 +28,9 @@ pub enum Route {
 }
 
 /// The zoom levels a window steps through.
-const ZOOM_LEVELS: [f64; 12] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+const ZOOM_LEVELS: [f64; 12] = [
+    0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
+];
 
 /// The level a window starts at and Actual Size returns to.
 const ZOOM_ACTUAL: f64 = 1.0;
@@ -100,11 +102,7 @@ fn zoom_window(app: &AppHandle, window: &tauri::WebviewWindow, step: ZoomStep) {
 
 /// Zooms the calling window; `direction` is "in", "out" or "reset".
 #[tauri::command]
-pub fn zoom(
-    app: AppHandle,
-    window: tauri::WebviewWindow,
-    direction: String,
-) -> Result<(), String> {
+pub fn zoom(app: AppHandle, window: tauri::WebviewWindow, direction: String) -> Result<(), String> {
     let step = parse_zoom_direction(&direction)?;
     zoom_window(&app, &window, step);
     Ok(())
@@ -549,7 +547,13 @@ mod macos {
             .about(Some(about))
             .item(&MenuItemBuilder::with_id(CHECK_UPDATES, "Check for Updates…").build(app)?)
             .separator()
-            .item(&keyed(app, &mut keyed_items, "settings", "Settings…", true)?)
+            .item(&keyed(
+                app,
+                &mut keyed_items,
+                "settings",
+                "Settings…",
+                true,
+            )?)
             .separator()
             .services()
             .separator()
@@ -578,7 +582,13 @@ mod macos {
             .item(&keyed(app, &mut keyed_items, "find", "Find…", true)?)
             .build()?;
         let sidebar = keyed(app, &mut keyed_items, "sidebar", sidebar_title(true), true)?;
-        let drawer = keyed(app, &mut keyed_items, "done-drawer", drawer_title(false), true)?;
+        let drawer = keyed(
+            app,
+            &mut keyed_items,
+            "done-drawer",
+            drawer_title(false),
+            true,
+        )?;
         let groups = choices(app, &GROUP_ITEMS, group_id)?;
         let sorts = choices(app, &SORT_ITEMS, sort_id)?;
         let mut group_by = SubmenuBuilder::new(app, "Group By");
@@ -596,7 +606,13 @@ mod macos {
             .item(&group_by.build()?)
             .item(&sort_by.build()?)
             .separator()
-            .item(&keyed(app, &mut keyed_items, "palette", "Command Palette", true)?)
+            .item(&keyed(
+                app,
+                &mut keyed_items,
+                "palette",
+                "Command Palette",
+                true,
+            )?)
             .separator()
             .item(&item(app, "zoom-reset", "Actual Size", Some("Cmd+0"))?)
             .item(&item(app, "zoom-in", "Zoom In", Some("Cmd+="))?)
@@ -814,7 +830,13 @@ mod tests {
 
     #[test]
     fn group_sort_and_pull_down_items_go_to_the_main_window() {
-        for id in ["group-none", "group-assignee", "sort-recent", "sort-title", "pane-block"] {
+        for id in [
+            "group-none",
+            "group-assignee",
+            "sort-recent",
+            "sort-title",
+            "pane-block",
+        ] {
             assert_eq!(route(id, None), Some(Route::Window(MAIN.into())), "{id}");
             assert_eq!(route(id, Some("settings")), None, "{id}");
         }
@@ -824,7 +846,10 @@ mod tests {
 
     #[test]
     fn undo_names_the_board_change_it_reverses() {
-        assert_eq!(undo_item(Some("Archive"), true, false), ("Undo Archive".into(), true));
+        assert_eq!(
+            undo_item(Some("Archive"), true, false),
+            ("Undo Archive".into(), true)
+        );
         assert_eq!(undo_item(None, false, false), ("Undo".into(), false));
         // A change that cannot be reversed leaves Undo enabled, so choosing it explains why.
         assert_eq!(undo_item(None, true, false), ("Undo".into(), true));
@@ -832,7 +857,10 @@ mod tests {
 
     #[test]
     fn undo_and_redo_act_on_typing_in_a_text_field() {
-        assert_eq!(undo_item(Some("Archive"), true, true), ("Undo".into(), true));
+        assert_eq!(
+            undo_item(Some("Archive"), true, true),
+            ("Undo".into(), true)
+        );
         assert_eq!(undo_item(None, false, true), ("Undo".into(), true));
         assert!(redo_enabled(true));
         assert!(!redo_enabled(false));

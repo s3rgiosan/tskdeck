@@ -143,7 +143,10 @@ mod tests {
         let b_dir: OsString = tmp.path().join("b").into_os_string();
 
         assert_eq!(locate(Some(&a), Some(&b_dir), &candidates), Some(a));
-        assert_eq!(on_disk(locate(None, Some(&b_dir), &candidates)), on_disk(Some(b)));
+        assert_eq!(
+            on_disk(locate(None, Some(&b_dir), &candidates)),
+            on_disk(Some(b))
+        );
         assert_eq!(locate(None, None, &candidates), Some(c));
         assert_eq!(locate(None, None, &[tmp.path().join("nope")]), None);
     }
@@ -153,7 +156,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let c = make_tsk(&tmp.path().join("c"));
         let missing = tmp.path().join("gone").join("tsk");
-        assert_eq!(locate(Some(&missing), None, std::slice::from_ref(&c)), Some(c));
+        assert_eq!(
+            locate(Some(&missing), None, std::slice::from_ref(&c)),
+            Some(c)
+        );
     }
 
     #[cfg(not(windows))]
@@ -177,7 +183,10 @@ mod tests {
         assert_eq!(list[0], local_bin.join("tsk.exe"));
         assert!(list.iter().any(|p| p.ends_with("Programs/tsk/bin/tsk.exe")));
         let unix_roots = ["/opt", "/usr", "/home"];
-        assert!(list.iter().all(|p| !unix_roots.iter().any(|r| p.starts_with(r))));
+        assert!(
+            list.iter()
+                .all(|p| !unix_roots.iter().any(|r| p.starts_with(r)))
+        );
     }
 
     #[cfg(unix)]

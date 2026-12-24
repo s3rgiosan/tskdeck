@@ -61,6 +61,22 @@ describe("DoneDrawer", () => {
     expect(screen.getByText("Tasks you archive show up here.")).toBeInTheDocument();
   });
 
+  it("restores the project of a task that tsk archived with its project", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue(true);
+    useDeck.setState({ run });
+    listing([], [row({ number: 8, title: "Shelved eight", project: "/home/test/a", archived: "project archived" })]);
+    render(<DoneDrawer onClose={() => {}} />);
+    await screen.findByText("Shelved eight");
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore Project" }));
+    expect(run).toHaveBeenCalledWith(
+      { kind: "restoreProject", number: 8, path: "/home/test/a" },
+      { kind: "restoreProject", number: 8 },
+      "Restore Project",
+    );
+  });
+
   it("shows the error when the lists cannot be reloaded after a restore", async () => {
     const user = userEvent.setup();
     useDeck.setState({ run: vi.fn().mockResolvedValue(false) });

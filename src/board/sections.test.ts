@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockOn, reviewOn, row } from "../test/fixtures";
-import { buildBoard, liveNumbersOf, sectionOf } from "./sections";
+import { buildBoard, missingWaits, openNumbersOf, sectionOf } from "./sections";
 
 describe("sectionOf", () => {
   it("places a block waiting on a live task in motion", () => {
@@ -54,9 +54,44 @@ describe("buildBoard", () => {
   });
 });
 
-describe("liveNumbersOf", () => {
-  it("collects every non-done number", () => {
-    const s = liveNumbersOf([row({ number: 1, status: "done" }), row({ number: 2, status: "open" })]);
-    expect([...s]).toEqual([2]);
+describe("openNumbersOf", () => {
+  it("collects every number that is not done, archived tasks included", () => {
+    const s = openNumbersOf([row({ number: 1, status: "done" }), row({ number: 2, status: "open" })], [7]);
+    expect([...s]).toEqual([2, 7]);
+  });
+});
+
+describe("missingWaits", () => {
+  it("lists the awaited tasks that the listing lacks", () => {
+    const rows = [
+      row({ number: 1, status: "blocked", block: blockOn("task:2") }),
+      row({ number: 2, status: "open" }),
+      row({ number: 3, status: "blocked", block: blockOn("task:9") }),
+      row({ number: 4, status: "blocked", block: blockOn("you") }),
+    ];
+    expect(missingWaits(rows)).toEqual([9]);
+  });
+});
+
+describe("grouped sections", () => {
+  const a = { project: "/home/test/a/site", group: "site" };
+  const b = { project: "/home/test/b/site", group: "site" };
+
+  it("keeps each group's rows together in order of first appearance", () => {
+    const rows = [
+      row({ number: 1, status: "blocked", group: "#a" }),
+      row({ number: 2, status: "blocked", group: "#b" }),
+      row({ number: 3, status: "review", group: "#a" }),
+    ];
+    expect(buildBoard(rows, new Set(), "thread").needsYou.map((r) => r.number)).toEqual([1, 3, 2]);
+  });
+
+  it("tells projects apart by path when tsk names them alike", () => {
+    const rows = [
+      row({ number: 1, status: "started", ...a }),
+      row({ number: 2, status: "started", ...b }),
+      row({ number: 3, status: "started", ...a }),
+    ];
+    expect(buildBoard(rows, new Set(), "project").inMotion.map((r) => r.number)).toEqual([1, 3, 2]);
   });
 });

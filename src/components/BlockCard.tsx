@@ -3,7 +3,7 @@ import type { TaskDetail } from "../api/types";
 import { inputToOn, onToInput } from "../board/waits";
 import type { WaitsKind } from "../board/waits";
 import { useDeck } from "../state/store";
-import { lines } from "./lines";
+import { fieldValue, listValue } from "./lines";
 import { PopUp } from "./PopUp";
 
 /**
@@ -87,18 +87,16 @@ export function BlockCard(props: { task: TaskDetail; onClose: () => void }) {
 
   /** Writes the block and closes the card once the write succeeded. */
   async function submit() {
-    const trimmedWhy = why.trim();
-    const trimmedNeeds = needs.trim();
     const change = {
       kind: "blocked" as const,
-      why: trimmedWhy === "" ? null : trimmedWhy,
-      needs: trimmedNeeds === "" ? null : trimmedNeeds,
-      options: lines(options),
+      why: fieldValue(why, task.block?.why),
+      needs: fieldValue(needs, task.block?.needs),
+      options: listValue(options, task.block?.options),
       on,
     };
     const written = await run(
       { kind: "status", number: task.number, change },
-      { kind: "status", number: task.number, from: task.status, to: "blocked", dispatched: false },
+      { kind: "status", number: task.number, from: task.status, to: "blocked" },
       "Block",
     );
     if (written) props.onClose();

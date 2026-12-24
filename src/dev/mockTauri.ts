@@ -4,7 +4,9 @@
 // `?rename` chooses Rename… from the first project's context menu; `?marks` starts multi-select with T3, T4 and T5
 // marked; `?unknown` gives T10 a status the app does not recognise; `?longnotes` gives T3 notes taller than six lines;
 // `?update` reports a newer release, which the sidebar card and Check Now show; `?manyprojects` adds 30 projects, so the
-// sidebar lists scroll, and `?sidebarscroll` also scrolls them to the end.
+// sidebar lists scroll, and `?sidebarscroll` also scrolls them to the end; `?drawer` opens the Done drawer; `?notice`
+// shows what a start of T4 left undone, at the foot of the board or in the pane of T4; `?gone` refuses each start of an
+// agent's task because the agent is gone.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Block, ListOptions, Review, Settings, Status, TaskDetail, TaskRow, Timestamp } from "../api/types";
@@ -63,16 +65,17 @@ const review: Review = {
 const TASKS: TaskRow[] = [
   row(1, "Write release notes", "blocked", { project: "/Users/example/website", thread: "launch", assignee: "claude", assignee_kind: "agent", block }),
   row(2, "Add search to the sidebar", "review", { project: "/Users/example/mobile", thread: "launch", assignee: "claude", assignee_kind: "agent", review }),
-  row(3, "Fix layout on narrow screens", "started", { project: "/Users/example/website", assignee: "alex", assignee_kind: "human" }),
+  row(3, "Fix layout on narrow screens", "started", { project: "/Users/example/website", assignee: "alex", assignee_kind: "person" }),
   row(4, "Migrate settings storage", "started", { project: "/Users/example/mobile", assignee: "claude", assignee_kind: "agent" }),
   row(5, "Draft onboarding copy", "ready", { project: "/Users/example/website", thread: "launch" }),
-  row(6, "Review icon set", "ready", { assignee: "alex", assignee_kind: "human" }),
+  row(6, "Review icon set", "ready", { assignee: "alex", assignee_kind: "person" }),
   row(7, "Plan the next milestone", "ready"),
   row(8, "Collect crash reports", "open", { project: "/Users/example/mobile" }),
   row(9, "Try a darker accent colour", "open", { thread: "launch" }),
   row(10, "Update the contributor guide", params.has("unknown") ? "unknown" : "open"),
-  row(11, "Publish the first beta", "done", { project: "/Users/example/website", thread: "launch", assignee: "alex", assignee_kind: "human" }),
-  row(12, "Remove the old import path", "done", { archived: "done" }),
+  row(11, "Publish the first beta", "done", { project: "/Users/example/website", thread: "launch", assignee: "alex", assignee_kind: "person" }),
+  row(12, "Remove the old import path", "done", { archived: "archived" }),
+  row(13, "Port the settings importer", "open", { project: "/Users/example/legacy", archived: "project archived" }),
 ];
 
 const DETAIL: Record<number, Partial<TaskDetail>> = {
@@ -146,7 +149,7 @@ function listScope(scope: { kind: string; path?: string; name?: string }, option
 function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
   switch (cmd) {
     case "tsk_info":
-      return { path: SETTINGS.tskPath, version: "1.0.0", supported: true, minimum: "1.0.0", projectTitles: true };
+      return { path: SETTINGS.tskPath, version: "1.0.0", supported: true, minimum: "1.0.0" };
     case "list_scope":
       return listScope(payload.scope as { kind: string }, payload.options as ListOptions);
     case "get_task": {
@@ -172,11 +175,19 @@ function handle(cmd: string, payload: Record<string, unknown> = {}): unknown {
       check.state = payload.mark as Review["checks"][number]["state"];
       return null;
     }
-    case "set_status":
+    case "set_status": {
+      const change = payload.change as { kind: string; dispatch?: boolean };
+      const assigned = TASKS.find((r) => r.number === payload.number)?.assignee_kind === "agent";
+      if (params.has("gone") && change.kind === "start" && assigned)
+        throw { kind: "refused", code: "agent-gone", message: "@claude is no longer running for this task" };
+      const note = change.kind === "start" && change.dispatch && assigned ? "no agent launched: outside Herdr or Rex" : null;
+      return { launched: false, note, released: [] };
+    }
     case "edit_task":
     case "step":
     case "reply":
     case "set_archived":
+    case "unarchive_project":
     case "save_settings":
     case "relocate_tsk":
     case "open_settings":
@@ -232,5 +243,21 @@ if (params.has("marks")) {
     if (!state.loaded) return;
     unsubscribe();
     useDeck.setState({ markMode: true, marks: [3, 4, 5], cursor: 4 });
+  });
+}
+
+if (params.has("notice")) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    setTimeout(() => useDeck.setState({ notice: { task: 4, text: "No agent launched: outside Herdr or Rex" } }), 0);
+  });
+}
+
+if (params.has("drawer")) {
+  const unsubscribe = useDeck.subscribe((state) => {
+    if (!state.loaded) return;
+    unsubscribe();
+    setTimeout(() => void emit("menu", "done-drawer"), 0);
   });
 }

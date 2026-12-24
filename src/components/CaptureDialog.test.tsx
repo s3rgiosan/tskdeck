@@ -85,8 +85,7 @@ describe("CaptureDialog target", () => {
   it("names a project by the name given to it", () => {
     useDeck.setState({
       scope: { kind: "project", path },
-      allRows: [row({ project: path })],
-      settings: { ...useDeck.getState().settings, projectNames: { [path]: "Alpha" } },
+      allRows: [row({ project: path, project_title: "Alpha" })],
     });
     render(<CaptureDialog onClose={() => {}} />);
     expect(into()).toBe("Alpha");

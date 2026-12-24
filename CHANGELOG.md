@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- When tsk starts a task but launches no agent, or can't deliver an answer or feedback to the agent, tskdeck shows the reason in the open task, or at the foot of the board.
+- When Mark Done releases another task but tsk can't start that task or launch its agent, tskdeck shows the reason.
+- When the agent of an answered or sent-back task is gone, the task pane offers Relaunch and Start Without Agent. Outside Herdr and Rex, where no agent can launch, it offers Start Without Agent only.
+- Archived tasks whose project is archived have a Restore Project button in the Done drawer. Before, Restore did nothing for them.
+
+### Changed
+
+- tskdeck needs tsk 0.14.0 or later. Project names are always the titles that tsk keeps.
+- Send Back is available without text when a check of the review is marked Failed.
+- Activity entries for edits, checks, base branches, artifacts, cleanups, deletions and changed replies read as sentences.
+
+### Fixed
+
+- A review sent back tells the running agent which checks failed. Before, the agent got only the typed feedback.
+- A task assigned to a person goes to Ready after its block is answered. Before, it went to Started.
+- A task blocked on an archived task that isn't done stays in In Motion. Before, it showed in Needs You.
+- Undo reverses a start that launched no agent.
+- Undo of Mark Done also makes the tasks that it started ready again. It isn't offered when one of them launched its agent.
+- Undo of a removed step that was checked brings it back checked.
+- Undo isn't offered after a finished dependency is removed, because tsk refuses to add it again.
+- Fields emptied in the Block and Request Review cards are cleared in tsk. Before, tsk kept their old values.
+- With grouping on, each group shows one time in a section. Before, Needs You could repeat a group's heading.
+- Show More shows only when text is hidden. Before, it also showed below empty notes.
+- On Windows, the board keeps updating after the tsk store folder is deleted and created again. Before, tskdeck sometimes kept watching the deleted folder.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

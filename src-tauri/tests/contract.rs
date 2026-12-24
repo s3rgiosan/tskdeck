@@ -7,6 +7,7 @@ use std::path::Path;
 use tskdeck_lib::tsk::args::*;
 use tskdeck_lib::tsk::locate::{default_candidates, locate};
 use tskdeck_lib::tsk::model::*;
+use tskdeck_lib::tsk::outcome::parse_status_outcome;
 use tskdeck_lib::tsk::runner::{Tsk, TskError};
 
 fn tsk_for(store: &Path) -> Tsk {
@@ -101,7 +102,7 @@ fn contract_with_real_tsk() {
     assert!(row.block.is_some());
 
     // 5. reply, then ready: the answered block moves to past_blocks
-    tsk.run(&reply_args(n, "-1", false)).unwrap();
+    tsk.run(&reply_args(n, "-1")).unwrap();
     tsk.run(&status_args(n, &StatusChange::Ready)).unwrap();
     let d = detail(&tsk, n);
     assert_eq!(d.past_blocks[0].replies[0].text, "-1");
@@ -388,4 +389,142 @@ fn contract_project_titles() {
     // --clear removes the title, and tsk then omits the field
     tsk.run(&project_title_args(&path, None)).unwrap();
     assert_eq!(detail(&tsk, added.number).row.project_title, None);
+}
+
+fn start() -> StatusChange {
+    StatusChange::Start {
+        dispatch: true,
+        again: false,
+        force: false,
+    }
+}
+
+#[test]
+#[ignore]
+fn contract_checks_and_cleared_cards() {
+    let store = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let added: AddResult = tsk.json(&add_args(&capture("reviewed"))).unwrap();
+    let n = added.number;
+
+    let block = |why: &str, options: Vec<String>| StatusChange::Blocked {
+        why: Some(why.into()),
+        needs: None,
+        options,
+        on: None,
+    };
+    tsk.run(&status_args(n, &block("why", vec!["a".into()])))
+        .unwrap();
+    tsk.run(&status_args(n, &block("", vec![String::new()])))
+        .unwrap();
+    let cleared = detail(&tsk, n).row.block.expect("block present");
+    assert_eq!(cleared.why, None);
+    assert!(cleared.options.is_empty());
+
+    let review = |done: &str, checks: Vec<String>| StatusChange::Review {
+        done: Some(done.into()),
+        checks,
+        next: None,
+        on: None,
+    };
+    tsk.run(&status_args(
+        n,
+        &review("done", vec!["a".into(), "b".into()]),
+    ))
+    .unwrap();
+    tsk.run(&checks_args(n, 2, CheckMark::Failed)).unwrap();
+    let checks = detail(&tsk, n).row.review.expect("review present").checks;
+    assert_eq!(checks[0].state, CheckState::Open);
+    assert_eq!(checks[1].state, CheckState::Failed);
+    tsk.run(&status_args(n, &review("", vec![String::new()])))
+        .unwrap();
+    let cleared = detail(&tsk, n).row.review.expect("review present");
+    assert_eq!(cleared.done, None);
+    assert!(cleared.checks.is_empty());
+}
+
+#[test]
+#[ignore]
+fn contract_status_outcomes() {
+    let store = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        store.path().join("config.toml"),
+        "[agent.bot]\ncommand = [\"true\"]\n",
+    )
+    .unwrap();
+    let mut tsk = tsk_for(store.path());
+    for host in ["HERDR_ENV", "REX_BLOCK", "REX_SESSION"] {
+        tsk.env.push((host.into(), OsString::new()));
+    }
+
+    let first: AddResult = tsk.json(&add_args(&capture("first"))).unwrap();
+    let second: AddResult = tsk.json(&add_args(&capture("second"))).unwrap();
+    let agents: AddResult = tsk
+        .json(&add_args(&CaptureInput {
+            project: Some(project.path().to_string_lossy().into_owned()),
+            assignee: Some("bot".into()),
+            ..capture("for an agent")
+        }))
+        .unwrap();
+    assert_eq!(
+        detail(&tsk, agents.number).row.assignee_kind.as_deref(),
+        Some("agent")
+    );
+
+    // outside Herdr and Rex an agent's task starts without a launch, and tsk says so
+    let stdout = tsk.run(&status_args(agents.number, &start())).unwrap();
+    let outcome = parse_status_outcome(&stdout);
+    assert!(!outcome.launched);
+    assert!(outcome.note.expect("a note").contains("no agent launched"));
+
+    // a completion names the ready tasks it starts
+    tsk.run(&status_args(second.number, &StatusChange::Ready))
+        .unwrap();
+    let after = EditInput {
+        title: None,
+        notes: None,
+        assignee: None,
+        unassign: false,
+        after: Some(vec![first.number]),
+        on: None,
+    };
+    tsk.run(&edit_args(second.number, &after)).unwrap();
+    let stdout = tsk
+        .run(&status_args(
+            first.number,
+            &StatusChange::Done { clean: false },
+        ))
+        .unwrap();
+    let released = parse_status_outcome(&stdout).released;
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].number, second.number);
+    assert!(!released[0].launched);
+}
+
+#[test]
+#[ignore]
+fn contract_project_unarchive() {
+    let store = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let tsk = tsk_for(store.path());
+    let added: AddResult = tsk
+        .json(&add_args(&CaptureInput {
+            project: Some(project.path().to_string_lossy().into_owned()),
+            ..capture("shelved")
+        }))
+        .unwrap();
+    let path = detail(&tsk, added.number).row.project.expect("project row");
+    tsk.run(&["project".into(), "archive".into(), path.clone()])
+        .unwrap();
+    let shelf = ListOptions {
+        shelf: Shelf::Archived,
+        ..live()
+    };
+    let rows: Vec<TaskRow> = tsk.json(&list_args(&Scope::All, &shelf)).unwrap();
+    assert_eq!(rows[0].archived.as_deref(), Some("project archived"));
+
+    tsk.run(&project_unarchive_args(&path)).unwrap();
+    let rows: Vec<TaskRow> = tsk.json(&list_args(&Scope::All, &live())).unwrap();
+    assert_eq!(rows[0].number, added.number);
 }

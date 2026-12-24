@@ -18,12 +18,8 @@ export interface SidebarModel {
 /** Names of projects, keyed by the project's full path. */
 export type ProjectNames = Record<string, string>;
 
-/**
- * The project names to show: the titles tsk puts on `rows` when `titles` is true, or else the names
- * kept in tskdeck's settings.
- */
-export function projectNamesOf(rows: TaskRow[], titles: boolean, local: ProjectNames): ProjectNames {
-  if (!titles) return local;
+/** The project names to show: the titles tsk puts on `rows`. */
+export function projectNamesOf(rows: TaskRow[]): ProjectNames {
   const names: ProjectNames = {};
   for (const row of rows) {
     if (row.project && row.project_title) names[row.project] = row.project_title;

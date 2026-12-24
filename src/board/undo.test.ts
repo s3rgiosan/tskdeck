@@ -1,13 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { inverseOf } from "./undo";
+import { outcome } from "../test/fixtures";
+import { inverseOf, withOutcome } from "./undo";
 
 describe("inverseOf", () => {
-  it("cannot undo a dispatched start", () => {
-    expect(inverseOf({ kind: "status", number: 1, from: "ready", to: "started", dispatched: true })).toBeNull();
+  it("cannot undo a start that launched an agent", () => {
+    expect(inverseOf({ kind: "status", number: 1, from: "ready", to: "started", launched: true })).toBeNull();
+  });
+
+  it("cannot undo an edit that tsk refuses to reverse", () => {
+    expect(inverseOf({ kind: "edit", number: 1, before: null, after: { after: [] } })).toBeNull();
+  });
+
+  it("splits a completion from the tasks it started, so undo takes the completion back first", () => {
+    const done = { kind: "status" as const, number: 1, from: "started" as const, to: "done" as const };
+    const released = [{ number: 2, launched: false }, { number: 3, launched: true }];
+    expect(withOutcome(done, outcome({ released }))).toEqual([
+      { kind: "status", number: 2, from: "ready", to: "started", launched: false },
+      { kind: "status", number: 3, from: "ready", to: "started", launched: true },
+      { ...done, launched: false },
+    ]);
   });
 
   it("undoes a done back to started without dispatch", () => {
-    expect(inverseOf({ kind: "status", number: 1, from: "started", to: "done", dispatched: false })).toEqual({
+    expect(inverseOf({ kind: "status", number: 1, from: "started", to: "done" })).toEqual({
       kind: "status",
       number: 1,
       change: { kind: "start", dispatch: false, again: false, force: true },
@@ -15,16 +30,16 @@ describe("inverseOf", () => {
   });
 
   it("cannot undo leaving a block", () => {
-    expect(inverseOf({ kind: "status", number: 1, from: "blocked", to: "ready", dispatched: false })).toBeNull();
+    expect(inverseOf({ kind: "status", number: 1, from: "blocked", to: "ready" })).toBeNull();
   });
 
   it("cannot undo leaving a review", () => {
-    expect(inverseOf({ kind: "status", number: 1, from: "review", to: "done", dispatched: false })).toBeNull();
+    expect(inverseOf({ kind: "status", number: 1, from: "review", to: "done" })).toBeNull();
   });
 
   it("maps plain statuses back", () => {
     const back = (from: "open" | "ready" | "done") =>
-      inverseOf({ kind: "status", number: 2, from, to: "started", dispatched: false });
+      inverseOf({ kind: "status", number: 2, from, to: "started" });
     expect(back("open")).toEqual({ kind: "status", number: 2, change: { kind: "open" } });
     expect(back("ready")).toEqual({ kind: "status", number: 2, change: { kind: "ready" } });
     expect(back("done")).toEqual({ kind: "status", number: 2, change: { kind: "done", clean: false } });

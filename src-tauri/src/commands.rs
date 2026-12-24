@@ -13,8 +13,9 @@ use crate::tsk::args::{
 };
 use crate::tsk::locate;
 use crate::tsk::model::{AddResult, TaskDetail, TaskRow};
+use crate::tsk::outcome::{StatusOutcome, parse_status_outcome};
 use crate::tsk::runner::{Tsk, TskError};
-use crate::tsk::version::{MIN_TSK, PROJECT_TITLES_TSK, parse_version};
+use crate::tsk::version::{MIN_TSK, parse_version};
 use crate::updates::{UPDATE_PROGRESS_EVENT, UpdateInfo, UpdateManager};
 use crate::watch::StoreWatcher;
 
@@ -35,8 +36,6 @@ pub struct TskInfo {
     pub version: String,
     pub supported: bool,
     pub minimum: String,
-    /// Whether this tsk keeps project titles.
-    pub project_titles: bool,
 }
 
 /// Finds the `tsk` binary from the user's setting, the login-shell `PATH` and the
@@ -122,7 +121,6 @@ pub async fn tsk_info(state: State<'_, AppState>) -> Result<TskInfo, TskError> {
             version: format!("{}.{}.{}", parsed.0, parsed.1, parsed.2),
             supported: parsed >= MIN_TSK,
             minimum: format!("{}.{}.{}", MIN_TSK.0, MIN_TSK.1, MIN_TSK.2),
-            project_titles: parsed >= PROJECT_TITLES_TSK,
         })
     })
     .await
@@ -165,9 +163,10 @@ pub async fn set_status(
     state: State<'_, AppState>,
     number: u64,
     change: StatusChange,
-) -> Result<(), TskError> {
+) -> Result<StatusOutcome, TskError> {
     with_tsk(&state, move |tsk| {
-        tsk.run(&args::status_args(number, &change)).map(drop)
+        tsk.run(&args::status_args(number, &change))
+            .map(|stdout| parse_status_outcome(&stdout))
     })
     .await
 }
@@ -193,14 +192,9 @@ pub async fn step(state: State<'_, AppState>, number: u64, op: StepOp) -> Result
 }
 
 #[tauri::command]
-pub async fn reply(
-    state: State<'_, AppState>,
-    number: u64,
-    text: String,
-    send: bool,
-) -> Result<(), TskError> {
+pub async fn reply(state: State<'_, AppState>, number: u64, text: String) -> Result<(), TskError> {
     with_tsk(&state, move |tsk| {
-        tsk.run(&args::reply_args(number, &text, send)).map(drop)
+        tsk.run(&args::reply_args(number, &text)).map(drop)
     })
     .await
 }
@@ -241,6 +235,15 @@ pub async fn set_project_title(
     with_tsk(&state, move |tsk| {
         tsk.run(&args::project_title_args(&path, title.as_deref()))
             .map(drop)
+    })
+    .await
+}
+
+/// Brings the archived project at `path` back, with every task that was not archived on its own.
+#[tauri::command]
+pub async fn unarchive_project(state: State<'_, AppState>, path: String) -> Result<(), TskError> {
+    with_tsk(&state, move |tsk| {
+        tsk.run(&args::project_unarchive_args(&path)).map(drop)
     })
     .await
 }
