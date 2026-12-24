@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use file_id::{FileId, get_file_id};
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
 
@@ -37,29 +38,16 @@ pub fn watch_store(
     Ok(debouncer)
 }
 
-/// Identifies a directory so a deleted and recreated one differs from the original:
-/// device and inode on Unix, creation time elsewhere.
-#[cfg(unix)]
-type DirId = (u64, u64);
-#[cfg(not(unix))]
-type DirId = Option<std::time::SystemTime>;
-
-#[cfg(unix)]
-fn dir_id(dir: &Path) -> Option<DirId> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).ok()?;
-    Some((meta.dev(), meta.ino()))
-}
-
-#[cfg(not(unix))]
-fn dir_id(dir: &Path) -> Option<DirId> {
-    let meta = std::fs::metadata(dir).ok()?;
-    Some(meta.created().ok())
+/// The id that the file system gives the directory. A deleted and recreated directory has another id.
+/// On Windows the creation time can't tell them apart, because Windows can give a new directory the
+/// creation time of a deleted one with the same name.
+fn dir_id(dir: &Path) -> Option<FileId> {
+    get_file_id(dir).ok()
 }
 
 struct Running {
     _debouncer: Debouncer<RecommendedWatcher>,
-    id: DirId,
+    id: FileId,
 }
 
 /// Watches the store directory once it exists. A store directory that is missing
@@ -198,12 +186,14 @@ mod tests {
         assert!(watcher.is_running());
 
         // A directory made in between takes over the freed inode on filesystems that reuse them.
-        std::fs::remove_dir(&dir).unwrap();
-        std::fs::create_dir(tmp.path().join("other")).unwrap();
-        std::fs::create_dir(&dir).unwrap();
-        assert!(!watcher.is_running());
-        assert!(watcher.ensure());
-        assert!(watcher.is_running());
+        for round in 0..20 {
+            std::fs::remove_dir(&dir).unwrap();
+            std::fs::create_dir(tmp.path().join(format!("other-{round}"))).unwrap();
+            std::fs::create_dir(&dir).unwrap();
+            assert!(!watcher.is_running(), "round {round}");
+            assert!(watcher.ensure());
+            assert!(watcher.is_running());
+        }
     }
 
     #[test]

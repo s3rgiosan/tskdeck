@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fields emptied in the Block and Request Review cards are cleared in tsk. Before, tsk kept their old values.
 - With grouping on, each group shows one time in a section. Before, Needs You could repeat a group's heading.
 - Show More shows only when text is hidden. Before, it also showed below empty notes.
+- On Windows, the board keeps updating after the tsk store folder is deleted and created again. Before, tskdeck sometimes kept watching the deleted folder.
 
 ## [1.3.0] - 2026-12-14
 
